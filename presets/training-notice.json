@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "training-notice",
+  "revision": 1,
+  "label": {
+    "en": "Training & Notice",
+    "zh-CN": "培训 / 通知"
+  },
+  "description": {
+    "en": "Distill mandatory procedures, policy deltas, deadlines, exceptions, and grounded action items.",
+    "zh-CN": "零打扰提炼重点流程、新旧规则变化、关键时间节点、例外条件与带出处原句的待办事项。"
+  },
+  "nudge": {
+    "enabled": false,
+    "cooldownSec": 300,
+    "silenceMs": 2000
+  },
+  "slideFields": ["rules", "effectiveDates", "exceptions", "actionItems", "quotes"],
+  "chapterFields": ["processSteps", "policyDeltas", "deadlines"],
+  "roles": [
+    {
+      "id": "scribe",
+      "name": { "en": "Process Scribe", "zh-CN": "流程书记" },
+      "modelProfile": "fast",
+      "triggers": ["page.settled_with_transcript"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "chapterSummary", "glossary"],
+      "outputs": ["rules", "effectiveDates", "exceptions"],
+      "prompt": "你正在记录一场培训或行政/工程规范通知。请严格区分「强制要求」「建议做法」「示例说明」与「特殊例外」，摘出关键流程步骤、生效时间与边界条件，禁止把示例当成规定。"
+    },
+    {
+      "id": "checklist",
+      "name": { "en": "Action Auditor", "zh-CN": "清单核对员" },
+      "modelProfile": "fast",
+      "triggers": ["page.settled_with_transcript", "chapter.closed", "user.requested"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "chapterNotes"],
+      "outputs": ["actionItems"],
+      "prompt": "抽取需要参会者或相关方执行的具体待办事项(Action Items)：记录事项内容、提及的负责人/适用人群、明确截止日期及原句出处。若原话未提及负责人或截止时间，必须留空或标明「未提及」，严禁猜测补全。"
+    },
+    {
+      "id": "chronicler",
+      "name": { "en": "Summary Lead", "zh-CN": "纪要官" },
+      "modelProfile": "reasoning",
+      "triggers": ["meeting.ended", "user.requested"],
+      "inputs": ["allChapters", "allSlides", "allTranscripts", "allArtifacts"],
+      "outputs": ["audienceAndScope", "processChecklist", "policyDeltas", "timeline", "actionTable", "unclearItems"],
+      "prompt": "整理一页式培训/通知执行简报：明确适用对象、标准化操作流程、相对旧规则的变化点、时间节点线、结构化待办事项表（事项/负责人/截止时间/出处页码）以及未明确待确认事项。"
+    }
+  ],
+  "reportSections": [
+    "audienceAndScope",
+    "processChecklist",
+    "policyDeltas",
+    "timeline",
+    "actionTable",
+    "unclearItems",
+    "evidenceIndex"
+  ],
+  "requireEvidenceRefs": true
+}

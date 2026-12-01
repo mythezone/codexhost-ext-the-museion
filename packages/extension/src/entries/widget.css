@@ -1,0 +1,69 @@
+:host {
+  all: initial;
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  font-family: ui-rounded, "SF Pro Rounded", -apple-system, "PingFang SC", sans-serif;
+}
+.museion-widget-dock {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  pointer-events: auto;
+  width: min(440px, calc(100vw - 24px));
+  border-radius: 13px;
+  border: 1.5px solid var(--cx-page-border, #10254c);
+  background: var(--cx-page-surface, #ffffff);
+  color: var(--cx-page-text, #10254c);
+  box-shadow: 0 10px 28px rgba(16, 37, 76, 0.18);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hud-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hud-meta { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 750; min-width: 0; }
+.hud-dot { width: 8px; height: 8px; border-radius: 99px; background: #d93025; flex: none; }
+.hud-dot.frozen { background: #1356ed; }
+.hud-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.hud-btns { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.hud-btns button, .hud-nudge button, .hud-ask button {
+  border: 1.2px solid var(--cx-page-border, #8398b7);
+  border-radius: 8px;
+  background: var(--cx-page-bg, #f3f7fe);
+  color: var(--cx-page-text, #10254c);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+.hud-btns button.active, .hud-ask button.primary {
+  background: var(--cx-page-accent, #1356ed);
+  border-color: var(--cx-page-accent, #1356ed);
+  color: #fff;
+}
+.hud-btns button.danger {
+  border-color: var(--cx-page-danger, #c94a38);
+  color: var(--cx-page-danger, #a11a11);
+}
+.hud-nudge, .hud-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--cx-page-border, #c7d4e7);
+  padding-top: 6px;
+  font-size: 12px;
+}
+.hud-nudge span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-ask input {
+  flex: 1;
+  border: 1.2px solid var(--cx-page-border, #10254c);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--cx-page-surface, #fff);
+  color: var(--cx-page-text, #10254c);
+}

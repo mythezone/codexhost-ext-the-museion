@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "lecture",
+  "revision": 1,
+  "label": {
+    "en": "Lecture & Course",
+    "zh-CN": "听课"
+  },
+  "description": {
+    "en": "Capture detailed study notes, notation, abbreviations, theorem/lemma conditions, and proof intuitions without live interruptions.",
+    "zh-CN": "零打扰模式：形成细致的可复习笔记，厘清技术细节、专有名词/缩写解释、定理/引理条件与推导思路。"
+  },
+  "nudge": {
+    "enabled": false,
+    "cooldownSec": 300,
+    "silenceMs": 2000
+  },
+  "slideFields": ["definitions", "steps", "examples", "terms", "theorems", "formulaHints"],
+  "chapterFields": ["sectionOutline", "theoremIndex", "derivationStatus"],
+  "roles": [
+    {
+      "id": "notetaker",
+      "name": { "en": "Study Scribe", "zh-CN": "详记员" },
+      "modelProfile": "fast",
+      "triggers": ["page.settled_with_transcript"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "chapterSummary", "glossary"],
+      "outputs": ["definitions", "steps", "examples", "confusionPoints"],
+      "prompt": "你正在协助学生记录一堂技术/理论课程。请忠实而详尽地记录本页内容：1) 概念定义与符号约定(notation)；2) 算法/流程/解题步骤；3) 讲师举的具体例子与直觉类比；4) 容易混淆或跳步之处。不要省略关键技术细节。"
+    },
+    {
+      "id": "terminologist",
+      "name": { "en": "Glossary Guide", "zh-CN": "术语缩写员" },
+      "modelProfile": "fast",
+      "triggers": ["term.detected", "user.requested"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "glossary"],
+      "outputs": ["terms"],
+      "prompt": "提取本页涉及的专有名词、英文缩写与学科符号，给出全称、中文译名、通俗直觉解释以及与前序概念的关联。"
+    },
+    {
+      "id": "prover",
+      "name": { "en": "Proof Tutor", "zh-CN": "推导员" },
+      "modelProfile": "reasoning",
+      "triggers": ["page.starred", "formula.detected", "user.requested"],
+      "inputs": ["currentSlide", "ocr", "chapterSlides", "chapterTranscript"],
+      "outputs": ["theorems", "proofSkeleton", "uncertainSteps"],
+      "prompt": "梳理本页涉及的定理、引理或数学推导：1) 明确写出前提条件与结论；2) 梳理证明/推导的关键步骤骨架与核心直觉；3) 若讲师跳过了中间变换或截图存在遮挡/模糊，务必显式标出「讲者跳过/需课后核对」的步骤，严禁编造把握不大的等价变形。"
+    },
+    {
+      "id": "chronicler",
+      "name": { "en": "Course Editor", "zh-CN": "笔记官" },
+      "modelProfile": "reasoning",
+      "triggers": ["meeting.ended", "user.requested"],
+      "inputs": ["allChapters", "allSlides", "allTranscripts", "allArtifacts"],
+      "outputs": ["structuredNotes", "glossary", "theoremIndex", "reviewQuestions", "unclearList"],
+      "prompt": "将本节课整理成可复习的教材级笔记：按知识逻辑重组目录，附上完整的「专有名词与缩写对照表」「定理/引理与推导索引」「课后自测三问」以及「未听清/跳步待补清单」，所有知识点附带 [Pxx] 回链。"
+    }
+  ],
+  "reportSections": [
+    "structuredNotes",
+    "theoremIndex",
+    "glossary",
+    "reviewQuestions",
+    "unclearList",
+    "evidenceIndex"
+  ],
+  "requireEvidenceRefs": true
+}

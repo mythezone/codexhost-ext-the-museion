@@ -1,0 +1,185 @@
+{
+  "manifestVersion": 2,
+  "id": "the-museion",
+  "version": "0.1.0",
+  "name": {
+    "en": "The Museion",
+    "zh-CN": "缪斯殿"
+  },
+  "description": {
+    "en": "Silent meeting & lecture companion with non-LLM slide capture, local transcription, and CodexHost multi-agent notes.",
+    "zh-CN": "无感旁路会议与听课助手：零大模型换页截图、本地语音转写、OCR 术语对齐与 CodexHost 多席位笔记追问。"
+  },
+  "details": {
+    "en": "### Inside The Museion\n\n- Type `/museion` (with optional `--lab`, `--talk`, `--lecture`, or `--training`) in Desktop or Web chat, or open a new session from **The Museion** workspace.\n- Captures only the window and audio tracks you authorize, detects slide transitions and Q&A revisits without LLMs, aligns local OCR terms with real-time speech transcription, and delegates fast/reasoning Harness seats for per-slide notes, questions, Q&A, and printable reports.",
+    "zh-CN": "### 在缪斯殿中\n\n- 在桌面或网页聊天框输入 `/museion`（可选 `--组会` / `--报告` / `--听课` / `--培训`）或直接在 **缪斯殿** 工作区发起旁听。\n- 仅旁路采集你授权的窗口画面与音轨，零大模型完成换页防抖与 Q&A 回访归并，在本地完成实时语音转写与 OCR 术语对齐，并编排快慢分层 CodexHost 席位形成分页笔记、追问溯源与可打印总报告。"
+  },
+  "author": "mythezone",
+  "categories": ["workflow", "tools"],
+  "icon": "assets/icon.png",
+  "settingsSchema": [
+    {
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Interface language",
+        "zh-CN": "界面语言"
+      },
+      "default": "auto",
+      "options": [
+        { "value": "auto", "label": { "en": "Follow CodexHost", "zh-CN": "跟随 CodexHost" } },
+        { "value": "en", "label": { "en": "English", "zh-CN": "英语" } },
+        { "value": "zh-CN", "label": { "en": "Simplified Chinese · 简体中文", "zh-CN": "简体中文" } }
+      ]
+    },
+    {
+      "key": "defaultPresetId",
+      "type": "select",
+      "label": {
+        "en": "Default meeting preset",
+        "zh-CN": "默认会议预设"
+      },
+      "default": "lab-meeting",
+      "options": [
+        { "value": "lab-meeting", "label": { "en": "Lab Meeting", "zh-CN": "组会" } },
+        { "value": "academic-talk", "label": { "en": "Academic Talk", "zh-CN": "学术报告" } },
+        { "value": "lecture", "label": { "en": "Lecture & Course", "zh-CN": "听课" } },
+        { "value": "training-notice", "label": { "en": "Training & Notice", "zh-CN": "培训 / 通知" } }
+      ]
+    },
+    {
+      "key": "defaultTheme",
+      "type": "select",
+      "label": {
+        "en": "Default theme",
+        "zh-CN": "默认主题"
+      },
+      "default": "auto",
+      "options": [
+        { "value": "auto", "label": { "en": "Automatic", "zh-CN": "自动" } },
+        { "value": "editorial-paper", "label": { "en": "Editorial Paper", "zh-CN": "编辑纸页" } },
+        { "value": "cool-slate", "label": { "en": "Cool Slate", "zh-CN": "冷灰石板" } },
+        { "value": "obsidian-night", "label": { "en": "Obsidian Night", "zh-CN": "黑曜之夜" } }
+      ]
+    },
+    {
+      "key": "keepAudioDefault",
+      "type": "boolean",
+      "label": {
+        "en": "Keep local audio segments by default (30s FLAC)",
+        "zh-CN": "默认留存本地分段录音（30秒 FLAC）"
+      },
+      "default": false
+    },
+    {
+      "key": "micDefault",
+      "type": "boolean",
+      "label": {
+        "en": "Capture local microphone by default",
+        "zh-CN": "默认开启本机麦克风采集"
+      },
+      "default": false
+    },
+    {
+      "key": "sttLocale",
+      "type": "select",
+      "label": {
+        "en": "Speech recognition language",
+        "zh-CN": "实时语音转写语言"
+      },
+      "default": "zh-CN",
+      "options": [
+        { "value": "zh-CN", "label": { "en": "Chinese + English Tech (zh-CN)", "zh-CN": "中文为主 / 中英技术混讲 (zh-CN)" } },
+        { "value": "en-US", "label": { "en": "English (en-US)", "zh-CN": "英语 (en-US)" } }
+      ]
+    },
+    {
+      "key": "customGlossary",
+      "type": "string",
+      "label": {
+        "en": "Lab glossary terms (comma-separated)",
+        "zh-CN": "实验室常用术语表（逗号分隔，用于转写纠偏）"
+      },
+      "default": ""
+    },
+    {
+      "key": "helperPath",
+      "type": "string",
+      "label": {
+        "en": "Native Helper binary path (empty for default)",
+        "zh-CN": "原生 Helper 可执行路径（留空使用默认安装位置）"
+      },
+      "default": ""
+    },
+    {
+      "key": "sidebarEntryVisibility",
+      "type": "select",
+      "label": {
+        "en": "Top-level Desktop sidebar entry",
+        "zh-CN": "桌面侧栏顶部缪斯殿入口"
+      },
+      "default": "active",
+      "options": [
+        { "value": "active", "label": { "en": "Only during active meetings", "zh-CN": "仅在有进行中会议时显示" } },
+        { "value": "always", "label": { "en": "Always show", "zh-CN": "始终显示" } },
+        { "value": "hidden", "label": { "en": "Always hide", "zh-CN": "始终隐藏" } }
+      ]
+    },
+    {
+      "key": "showProjectMuseionItems",
+      "type": "boolean",
+      "label": {
+        "en": "Show project meetings in sidebar",
+        "zh-CN": "在侧栏项目下显示会议"
+      },
+      "default": true
+    },
+    {
+      "key": "externalEndpoint",
+      "type": "string",
+      "label": {
+        "en": "Local API endpoint (empty to discover)",
+        "zh-CN": "本机 API 地址（留空自动发现）"
+      },
+      "default": ""
+    },
+    {
+      "key": "clientToken",
+      "type": "string",
+      "label": {
+        "en": "Client token (empty for local CLI credentials)",
+        "zh-CN": "客户端令牌（留空读取本地 CLI 凭据）"
+      },
+      "default": ""
+    }
+  ],
+  "page": {
+    "apiVersion": 1,
+    "entry": "page/index.mjs",
+    "title": {
+      "en": "The Museion",
+      "zh-CN": "缪斯殿"
+    },
+    "style": "page/style.css"
+  },
+  "widget": {
+    "apiVersion": 1,
+    "entry": "widget/index.mjs",
+    "style": "widget/style.css"
+  },
+  "web": {
+    "apiVersion": 1,
+    "entry": "web/index.mjs",
+    "style": "web/style.css"
+  },
+  "desktop": {
+    "apiVersion": 1,
+    "script": "desktop/index.js",
+    "style": "desktop/style.css"
+  },
+  "backend": {
+    "apiVersion": 1,
+    "entry": "backend/index.mjs"
+  },
+  "repository": "https://github.com/mythezone/codexhost-ext-the-museion"
+}

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "lab-meeting",
+  "revision": 1,
+  "label": {
+    "en": "Lab Meeting",
+    "zh-CN": "组会"
+  },
+  "description": {
+    "en": "Track claims, experimental evidence, blockers, and critical questions for research or engineering group meetings.",
+    "zh-CN": "聚焦研究/工程进度汇报中的核心主张、实验证据、阻塞点与切中要害的质疑问题。"
+  },
+  "nudge": {
+    "enabled": true,
+    "cooldownSec": 240,
+    "silenceMs": 1500
+  },
+  "slideFields": ["claims", "evidence", "openPoints", "candidateQuestion"],
+  "chapterFields": ["decisionFocus", "consensusAndConcerns", "questionsToVerify"],
+  "roles": [
+    {
+      "id": "scribe",
+      "name": { "en": "Scribe", "zh-CN": "书记" },
+      "modelProfile": "fast",
+      "triggers": ["page.settled_with_transcript"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "chapterSummary", "glossary"],
+      "outputs": ["claims", "evidence", "openPoints"],
+      "prompt": "你正在旁听一场课题组/工程组会。请结合当前幻灯片截图、OCR文本与对应时段的转写，分别摘出：1) 演讲者的核心主张(claims)；2) 展示的数据/实验/代码依据(evidence，标注出自PPT还是原话)；3) 尚未定论或证据不足之处(openPoints)。严格区分讲者原话与你的补充推断。"
+    },
+    {
+      "id": "critic",
+      "name": { "en": "Questioner", "zh-CN": "质询员" },
+      "modelProfile": "reasoning",
+      "triggers": ["chapter.closed", "page.starred", "user.requested"],
+      "inputs": ["chapterSlides", "chapterTranscript", "chapterNotes"],
+      "outputs": ["assumptions", "criticalQuestions", "proposedTests"],
+      "prompt": "作为资深同行评议者审视本章节汇报：1) 指出1-2个最可能动摇结论的隐含假设或实验混杂因素；2) 提出1个切中要害、可直接当场提问的问题（必须引用具体页码和原句/图表）；3) 给出能直接检验该问题的对照实验或反例验证建议。"
+    },
+    {
+      "id": "chronicler",
+      "name": { "en": "Chronicler", "zh-CN": "纪要官" },
+      "modelProfile": "reasoning",
+      "triggers": ["meeting.ended", "user.requested"],
+      "inputs": ["allChapters", "allSlides", "allTranscripts", "allArtifacts"],
+      "outputs": ["summary", "decisions", "criticalQuestions", "nextExperiments", "evidenceIndex"],
+      "prompt": "整编全场组会纪要：输出结构化总览、决策与共识表（事项/负责人/时间节点/出处页码）、核心未决质疑、后续实验与验证计划。严格区分「团队已承诺决定」与「Agent 建议」，每条结论附 [Pxx] 页码溯源。"
+    }
+  ],
+  "reportSections": [
+    "summary",
+    "decisions",
+    "criticalQuestions",
+    "nextExperiments",
+    "chapters",
+    "glossary",
+    "evidenceIndex"
+  ],
+  "requireEvidenceRefs": true
+}

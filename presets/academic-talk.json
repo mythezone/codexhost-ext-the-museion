@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "academic-talk",
+  "revision": 1,
+  "label": {
+    "en": "Academic Talk",
+    "zh-CN": "学术报告"
+  },
+  "description": {
+    "en": "Synthesize problem formulation, technical novelty, baselines, terminology, and exploratory research questions.",
+    "zh-CN": "深入梳理技术路线、核心创新点、基线对比与图表含义，输出术语解释与高价值探索性问题。"
+  },
+  "nudge": {
+    "enabled": true,
+    "cooldownSec": 240,
+    "silenceMs": 1500
+  },
+  "slideFields": ["claims", "method", "evidence", "terms", "openPoints"],
+  "chapterFields": ["problemAndMethod", "keyInnovations", "limitations", "exploratoryQuestion"],
+  "roles": [
+    {
+      "id": "scribe",
+      "name": { "en": "Tech Scribe", "zh-CN": "技术梳理员" },
+      "modelProfile": "fast",
+      "triggers": ["page.settled_with_transcript"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "chapterSummary", "glossary"],
+      "outputs": ["claims", "method", "evidence", "openPoints"],
+      "prompt": "你正在记录一场学术/技术报告。结合当前PPT与语音转写，用简练要点归纳：1) 本页提出的问题或主张；2) 核心方法/架构机制；3) 图表或实验结果证据；4) 演讲者一笔带过或待澄清之处。明确标注出处是屏幕图表还是口头讲述。"
+    },
+    {
+      "id": "terminologist",
+      "name": { "en": "Terminologist", "zh-CN": "术语员" },
+      "modelProfile": "fast",
+      "triggers": ["term.detected", "user.requested"],
+      "inputs": ["currentSlide", "ocr", "recentTranscript", "glossary"],
+      "outputs": ["terms"],
+      "prompt": "识别本页新出现的核心专业术语、模型名、缩写或符号，用一句话给出在当前上下文中的准确含义，并标明该词源自PPT OCR还是语音转写（若是ASR音近误识别，给出对齐后的标准写法）。"
+    },
+    {
+      "id": "explorer",
+      "name": { "en": "Explorer", "zh-CN": "审稿探索者" },
+      "modelProfile": "reasoning",
+      "triggers": ["chapter.closed", "page.starred", "user.requested"],
+      "inputs": ["chapterSlides", "chapterTranscript", "chapterNotes"],
+      "outputs": ["innovations", "weakestLink", "exploratoryQuestions"],
+      "prompt": "站在领域研究者角度总结本部分技术思路：1) 相比现有工作真正新颖的设计是什么；2) 方法成立依赖的关键前提与最薄弱一环是什么；3) 提出1-2个能推动后续研究或跨领域迁移的探索性问题，并引用对应页面与原句。"
+    },
+    {
+      "id": "chronicler",
+      "name": { "en": "Briefing Lead", "zh-CN": "纪要官" },
+      "modelProfile": "reasoning",
+      "triggers": ["meeting.ended", "user.requested"],
+      "inputs": ["allChapters", "allSlides", "allTranscripts", "allArtifacts"],
+      "outputs": ["techBrief", "methodPipeline", "contributions", "exploratoryQuestions", "glossary", "evidenceIndex"],
+      "prompt": "撰写面向科研学习的一页式技术简报与详尽章节脉络：串联问题定义→方法机制→基线实验→适用边界，汇总高价值探索性问题与完整中英术语词表，每项附带 [Pxx] 溯源。"
+    }
+  ],
+  "reportSections": [
+    "techBrief",
+    "methodPipeline",
+    "contributions",
+    "exploratoryQuestions",
+    "chapters",
+    "glossary",
+    "evidenceIndex"
+  ],
+  "requireEvidenceRefs": true
+}
