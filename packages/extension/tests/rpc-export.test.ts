@@ -45,7 +45,7 @@ test("RPC engine handles meeting lifecycle, slide import, chunked reads, travers
       version: string;
       windowsAvailable: boolean;
     };
-    assert.equal(caps.version, "0.1.1");
+    assert.equal(caps.version, "0.1.2");
     assert.equal(caps.windowsAvailable, false);
 
     const { card } = (await engine.call("museion/meetings/create", {
@@ -105,6 +105,10 @@ test("RPC engine handles meeting lifecycle, slide import, chunked reads, travers
       connected: boolean;
     };
     assert.equal(initialStatus.connected, false);
+    const offlineProjects = (await engine.call("museion/codexhost/projects", {})) as {
+      projects: { cwd: string; name: string }[];
+    };
+    assert.ok(offlineProjects.projects.length >= 1);
 
     savedSettings = {
       externalEndpoint: `http://127.0.0.1:${stubPort}`,

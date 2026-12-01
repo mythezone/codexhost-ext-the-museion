@@ -26,11 +26,31 @@ export function PresetEditorModal({
     if (found) setDraft(JSON.parse(JSON.stringify(found)) as MeetingPreset);
   }, [open, selectedId, presets]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open || !draft) return null;
 
   return (
-    <dialog open className="wide" onClose={onClose}>
-      <div className="dialog-in">
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="modal-card wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label={l("Meeting Presets & Agent Roles", "会议预设与席位定制")}
+      >
+        <div className="dialog-in">
         <div className="dialog-head">
           <h2>{l("Meeting Presets & Agent Roles", "会议预设与席位定制")}</h2>
           <button type="button" onClick={onClose}>
@@ -132,7 +152,8 @@ export function PresetEditorModal({
             {l("Save Preset", "保存预设修改")}
           </button>
         </div>
+        </div>
       </div>
-    </dialog>
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import ScreenCaptureKit
 final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let meetingDir: URL
     private let windowId: UInt32?
+    private let bundleId: String?
     private let detector = SlideDetector()
     private let detectorQueue = DispatchQueue(label: "com.mythezone.museion.detector")
     private let ocrQueue = DispatchQueue(label: "com.mythezone.museion.ocr")
@@ -35,6 +36,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     init(
         meetingDir: URL,
         windowId: UInt32?,
+        bundleId: String? = nil,
         micEnabled: Bool,
         keepAudio: Bool,
         localeId: String,
@@ -42,6 +44,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     ) {
         self.meetingDir = meetingDir
         self.windowId = windowId
+        self.bundleId = bundleId
         self.localeId = localeId
         self.appRecorder = SegmentedAudioRecorder(track: "meeting_output", meetingDir: meetingDir, enabled: keepAudio)
         self.micRecorder = SegmentedAudioRecorder(track: "local_mic", meetingDir: meetingDir, enabled: keepAudio)
@@ -94,10 +97,25 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         var windowFound = false
         var windowTitle = ""
         var windowOwner = ""
-        if let wid = windowId {
+        let normalizedBundleId = bundleId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wantsWindowCapture = windowId != nil || (normalizedBundleId != nil && !normalizedBundleId!.isEmpty)
+        if wantsWindowCapture {
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-                if let win = content.windows.first(where: { $0.windowID == wid }) {
+                let matchedById = windowId.flatMap { wid in
+                    content.windows.first(where: { $0.windowID == wid })
+                }
+                let matchedByBundle = normalizedBundleId.flatMap { bid -> SCWindow? in
+                    guard !bid.isEmpty else { return nil }
+                    return content.windows
+                        .filter {
+                            $0.owningApplication?.bundleIdentifier == bid
+                                && Int($0.frame.width) >= 160
+                                && Int($0.frame.height) >= 120
+                        }
+                        .max(by: { ($0.frame.width * $0.frame.height) < ($1.frame.width * $1.frame.height) })
+                }
+                if let win = matchedById ?? matchedByBundle {
                     windowFound = true
                     windowTitle = win.title ?? ""
                     windowOwner = win.owningApplication?.applicationName ?? ""
@@ -120,10 +138,16 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                     try await scStream.startCapture()
                     self.stream = scStream
                 } else {
-                    emitSourceStatus("interrupted", reason: "Selected window not found")
+                    let msg = CGPreflightScreenCaptureAccess()
+                        ? "Selected window not found"
+                        : "Screen Recording permission required — enable MuseionHelper in System Settings → Privacy & Security → Screen Recording"
+                    emitSourceStatus("interrupted", reason: msg)
                 }
             } catch {
-                emitSourceStatus("interrupted", reason: error.localizedDescription)
+                let msg = CGPreflightScreenCaptureAccess()
+                    ? error.localizedDescription
+                    : "Screen Recording permission required — enable MuseionHelper in System Settings → Privacy & Security → Screen Recording"
+                emitSourceStatus("interrupted", reason: msg)
             }
         }
 

@@ -119,8 +119,8 @@ export function Home({
         <input
           aria-label={l("Meeting title or opening note", "会议主题或开场备注")}
           placeholder={l(
-            "Enter optional topic & press Enter to start listening, or pick a window…",
-            "输入可选会议主题，回车直接开启旁听（或点击右侧选窗配置）…",
+            "Enter optional topic & press Enter to pick window and start listening…",
+            "输入可选会议主题，回车选择窗口并开始旁听…",
           )}
           value={quickTitle}
           onChange={(e) => setQuickTitle(e.target.value)}
@@ -166,8 +166,8 @@ export function Home({
           className="primary"
           onClick={() => onOpenSetup(quickTitle.trim(), quickPreset)}
         >
-          <Plus size={16} />
-          {l("Configure Capture", "选窗 / 音源配置")}
+          <Monitor size={16} />
+          {l("Pick Window / Source", "选择窗口 / 音源")}
         </button>
       </div>
 
@@ -212,7 +212,7 @@ export function Home({
             <p className="muted">
               {l(
                 "Choose a meeting window or microphone source to capture slides, live speech, and CodexHost notes without joining the call.",
-                "点击上方「开始旁听」或「选窗 / 音源配置」，即可在不入会的情况下同步记录 PPT、转写与多席位笔记。",
+                "点击上方「开始旁听」或「选择窗口 / 音源」，即可在不入会的情况下同步记录 PPT、转写与多席位笔记。",
               )}
             </p>
             <button className="primary" onClick={() => onOpenSetup("", quickPreset)}>

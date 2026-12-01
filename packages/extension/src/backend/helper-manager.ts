@@ -17,6 +17,7 @@ export interface ActiveCaptureState {
   meetingId: string;
   process: ChildProcess;
   windowId?: number;
+  bundleId?: string;
   audioLevels: { meetingOutput: number; localMic: number; timestampMs: number };
   lastHotkey?: { action: string; label: string; timestampMs: number };
   startedAtMs: number;
@@ -85,12 +86,17 @@ export class HelperManager {
     }
   }
 
-  async requestPermissions(options?: { mic?: boolean; speech?: boolean }) {
+  async requestPermissions(options?: {
+    mic?: boolean;
+    speech?: boolean;
+    openScreenSettings?: boolean;
+  }) {
     const bin = this.resolveBinaryPath();
     if (!bin) throw new Error("MuseionHelper is not installed");
     const args = ["request-permissions"];
     if (options?.mic) args.push("--mic");
     if (options?.speech !== false) args.push("--speech");
+    if (options?.openScreenSettings) args.push("--open-settings");
     const { stdout } = await execFileAsync(bin, args, {
       timeout: 5000,
       maxBuffer: 256 * 1024,
@@ -130,6 +136,7 @@ export class HelperManager {
     meetingId: string,
     opts: {
       windowId?: number;
+      bundleId?: string;
       micEnabled?: boolean;
       keepAudio?: boolean;
       locale?: string;
@@ -148,6 +155,7 @@ export class HelperManager {
     const meetingDir = this.store.meetingDirectory(meetingId);
     const args = ["run", "--meeting-dir", meetingDir, "--locale", opts.locale || "zh-CN"];
     if (opts.windowId) args.push("--window-id", String(opts.windowId));
+    if (opts.bundleId) args.push("--bundle-id", opts.bundleId);
     if (opts.micEnabled) args.push("--mic");
     if (opts.keepAudio) args.push("--keep-audio");
 
@@ -159,6 +167,7 @@ export class HelperManager {
       meetingId,
       process: child,
       windowId: opts.windowId,
+      bundleId: opts.bundleId,
       audioLevels: { meetingOutput: 0, localMic: 0, timestampMs: 0 },
       startedAtMs: Date.now(),
     };

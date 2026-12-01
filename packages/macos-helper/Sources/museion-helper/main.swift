@@ -15,7 +15,12 @@ struct MuseionHelperApp {
         case "request-permissions":
             let includeMic = args.contains("--mic")
             let includeSpeech = args.contains("--speech")
-            let result = await Prober.requestPermissions(includeMic: includeMic, includeSpeech: includeSpeech)
+            let openSettings = args.contains("--open-settings")
+            let result = await Prober.requestPermissions(
+                includeMic: includeMic,
+                includeSpeech: includeSpeech,
+                openScreenSettings: openSettings
+            )
             printJson(result)
         case "list-sources":
             do {
@@ -36,6 +41,7 @@ struct MuseionHelperApp {
     static func runDaemon(args: [String]) async {
         var meetingDirPath: String?
         var windowId: UInt32?
+        var bundleId: String?
         var micEnabled = false
         var keepAudio = false
         var localeId = "zh-CN"
@@ -50,6 +56,9 @@ struct MuseionHelperApp {
             case "--window-id":
                 i += 1
                 if i < args.count { windowId = UInt32(args[i]) }
+            case "--bundle-id":
+                i += 1
+                if i < args.count { bundleId = args[i] }
             case "--mic":
                 micEnabled = true
             case "--keep-audio":
@@ -71,6 +80,7 @@ struct MuseionHelperApp {
         let session = CaptureSession(
             meetingDir: meetingDir,
             windowId: windowId,
+            bundleId: bundleId,
             micEnabled: micEnabled,
             keepAudio: keepAudio,
             localeId: localeId

@@ -511,6 +511,8 @@ export class MuseionStore {
     patch: {
       title?: { value: string; source?: DraftField<string>["source"]; sourceRef?: string; confirmed?: boolean };
       attendees?: { value: string[]; source?: DraftField<string[]>["source"]; sourceRef?: string; confirmed?: boolean };
+      captureMode?: CaptureMode;
+      sourceWindowTitle?: string | null;
       status?: MeetingStatus;
       frozen?: boolean;
       micEnabled?: boolean;
@@ -557,6 +559,8 @@ export class MuseionStore {
         `UPDATE meetings SET
           title_json = ?,
           attendees_json = ?,
+          capture_mode = COALESCE(?, capture_mode),
+          source_window_title = ?,
           status = COALESCE(?, status),
           frozen = COALESCE(?, frozen),
           mic_enabled = COALESCE(?, mic_enabled),
@@ -571,6 +575,10 @@ export class MuseionStore {
       .run(
         JSON.stringify(nextTitle),
         JSON.stringify(nextAtt),
+        patch.captureMode ?? null,
+        patch.sourceWindowTitle !== undefined
+          ? patch.sourceWindowTitle
+          : (row.source_window_title as string | null),
         patch.status ?? null,
         patch.frozen === undefined ? null : patch.frozen ? 1 : 0,
         patch.micEnabled === undefined ? null : patch.micEnabled ? 1 : 0,

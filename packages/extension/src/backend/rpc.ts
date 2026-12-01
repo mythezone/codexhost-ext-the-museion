@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { CodexHostBridge } from "./codexhost-bridge.ts";
@@ -271,17 +272,31 @@ export async function createBackendEngine(ctx: {
     switch (method) {
       case "capabilities":
         return {
-          version: "0.1.1",
+          version: "0.1.2",
           windowsAvailable: Boolean(ctx.windows?.available),
           clickThroughSupported: Boolean(ctx.windows?.clickThroughSupported),
         };
       case "codexhost/status":
         return bridge.getStatus();
       case "codexhost/projects":
-        return bridge.workspaces({
-          query: typeof p.query === "string" ? p.query : undefined,
-          refresh: Boolean(p.refresh),
-        });
+        try {
+          return await bridge.workspaces({
+            query: typeof p.query === "string" ? p.query : undefined,
+            refresh: Boolean(p.refresh),
+          });
+        } catch {
+          const fallbackCwd = os.homedir() || "/tmp";
+          return {
+            projects: [
+              {
+                cwd: fallbackCwd,
+                name: path.basename(fallbackCwd) || "Workspace",
+              },
+            ],
+            total: 1,
+            nextOffset: null,
+          };
+        }
       case "codexhost/agents":
         return bridge.listAgents(
           typeof p.cwd === "string" ? p.cwd : undefined,
@@ -293,6 +308,7 @@ export async function createBackendEngine(ctx: {
         return helper.requestPermissions({
           mic: Boolean(p.mic),
           speech: p.speech !== false,
+          openScreenSettings: Boolean(p.openScreenSettings),
         });
       case "helper/sources":
         return helper.listSources();
@@ -383,12 +399,44 @@ export async function createBackendEngine(ctx: {
         const meetingId = z.string().min(1).parse(p.meetingId);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
-        return helper.startCapture(meetingId, {
-          windowId: typeof p.windowId === "number" ? p.windowId : undefined,
-          micEnabled: Boolean(p.micEnabled ?? card.micEnabled),
-          keepAudio: Boolean(p.keepAudio ?? card.keepAudio),
+        const windowId = typeof p.windowId === "number" ? p.windowId : undefined;
+        const bundleId =
+          typeof p.bundleId === "string" && p.bundleId.trim()
+            ? p.bundleId.trim()
+            : undefined;
+        const sourceWindowTitle =
+          typeof p.sourceWindowTitle === "string" && p.sourceWindowTitle.trim()
+            ? p.sourceWindowTitle.trim()
+            : undefined;
+        const micEnabled = Boolean(p.micEnabled ?? card.micEnabled);
+        const keepAudio = Boolean(p.keepAudio ?? card.keepAudio);
+        const captureMode =
+          windowId != null || bundleId
+            ? "window"
+            : p.captureMode === "mic_only"
+              ? "mic_only"
+              : card.captureMode;
+
+        const started = await helper.startCapture(meetingId, {
+          windowId,
+          bundleId,
+          micEnabled,
+          keepAudio,
           locale: card.locale,
         });
+        if (started.started) {
+          const updatedCard = store.updateMeetingMetadata(meetingId, {
+            captureMode,
+            micEnabled,
+            keepAudio,
+            sourceWindowTitle:
+              captureMode === "mic_only"
+                ? null
+                : (sourceWindowTitle ?? undefined),
+          });
+          return { ...started, card: updatedCard };
+        }
+        return started;
       }
       case "meetings/stop-capture": {
         const meetingId = z.string().min(1).parse(p.meetingId);

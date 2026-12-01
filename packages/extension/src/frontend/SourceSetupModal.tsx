@@ -1,18 +1,63 @@
-import { useEffect, useState } from "react";
-import { RefreshCw, ShieldCheck, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Mic,
+  Monitor,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from "lucide-react";
 import type {
-  CaptureMode,
   HelperProbeReport,
   HelperSourcesSnapshot,
   Locale,
   MeetingPreset,
 } from "../shared/types";
+
+type SourceWindowInfo = HelperSourcesSnapshot["windows"][number];
 import { translate } from "../shared/i18n";
 import type { Project } from "./host";
 import type { RpcClient } from "./rpc-client";
 
+const MEETING_APP_HINTS = [
+  "com.tencent.meeting",
+  "wemeet",
+  "腾讯会议",
+  "zoom",
+  "teams",
+  "feishu",
+  "lark",
+  "dingtalk",
+  "webex",
+  "voov",
+  "classin",
+];
+
+function isMeetingAppWindow(w: SourceWindowInfo): boolean {
+  const hay = `${w.bundleId} ${w.ownerName} ${w.title}`.toLowerCase();
+  return MEETING_APP_HINTS.some((hint) => hay.includes(hint));
+}
+
+export interface SourceSelectionConfig {
+  title: string;
+  presetId: string;
+  projectCwd: string;
+  captureMode: "window" | "mic_only" | "imported";
+  windowId?: number;
+  bundleId?: string;
+  windowTitle?: string;
+  micEnabled: boolean;
+  keepAudio: boolean;
+  locale: string;
+}
+
 export function SourceSetupModal({
   open,
+  mode = "create",
   locale,
   rpc,
   presets,
@@ -20,273 +65,507 @@ export function SourceSetupModal({
   defaultPresetId,
   defaultCwd,
   initialTitle,
+  initialCaptureMode = "window",
+  initialWindowTitle,
+  initialMicEnabled = true,
+  initialKeepAudio = false,
   onClose,
   onStart,
 }: {
   open: boolean;
+  mode?: "create" | "switch";
   locale: Locale;
   rpc: RpcClient;
   presets: MeetingPreset[];
   projects: Project[];
   defaultPresetId: string;
   defaultCwd: string;
-  initialTitle: string;
+  initialTitle?: string;
+  initialCaptureMode?: "window" | "mic_only" | "imported";
+  initialWindowTitle?: string;
+  initialMicEnabled?: boolean;
+  initialKeepAudio?: boolean;
   onClose: () => void;
-  onStart: (config: {
-    title: string;
-    presetId: string;
-    projectCwd: string;
-    captureMode: CaptureMode;
-    windowId?: number;
-    windowTitle?: string;
-    micEnabled: boolean;
-    keepAudio: boolean;
-    locale: string;
-  }) => void;
+  onStart: (config: SourceSelectionConfig) => Promise<void>;
 }) {
   const l = (en: string, zh: string) => translate(locale, en, zh);
+  const isSwitch = mode === "switch";
+
+  const [title, setTitle] = useState(initialTitle ?? "");
+  const [presetId, setPresetId] = useState(defaultPresetId || "lab-meeting");
+  const [projectCwd, setProjectCwd] = useState(
+    defaultCwd || projects[0]?.cwd || "/tmp",
+  );
+  const workspaceOptions = useMemo(
+    () =>
+      projects.length > 0
+        ? projects
+        : [{ cwd: projectCwd || "/tmp", name: l("Default Workspace", "默认工作区") }],
+    [projects, projectCwd, locale],
+  );
+  const [captureMode, setCaptureMode] = useState<"window" | "mic_only" | "imported">(
+    initialCaptureMode,
+  );
+  const [windowId, setWindowId] = useState<number | undefined>();
+  const [windowQuery, setWindowQuery] = useState("");
+  const [micEnabled, setMicEnabled] = useState(initialMicEnabled);
+  const [keepAudio, setKeepAudio] = useState(initialKeepAudio);
+  const [sttLocale, setSttLocale] = useState("zh-CN");
   const [probe, setProbe] = useState<HelperProbeReport | null>(null);
   const [sources, setSources] = useState<HelperSourcesSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const [title, setTitle] = useState(initialTitle);
-  const [presetId, setPresetId] = useState(defaultPresetId);
-  const [projectCwd, setProjectCwd] = useState(defaultCwd || projects[0]?.cwd || "");
-  const [captureMode, setCaptureMode] = useState<CaptureMode>("window");
-  const [selectedWindowId, setSelectedWindowId] = useState<number | undefined>();
-  const [micEnabled, setMicEnabled] = useState(false);
-  const [keepAudio, setKeepAudio] = useState(false);
-  const [sttLocale, setSttLocale] = useState("zh-CN");
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [requestingPerm, setRequestingPerm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   async function refreshProbe() {
-    setLoading(true);
+    setLoadingSources(true);
+    setErr(null);
     try {
-      const p = await rpc.call<HelperProbeReport>("helper/probe");
+      const [p, s] = await Promise.all([
+        rpc.call<HelperProbeReport>("helper/probe"),
+        rpc.call<HelperSourcesSnapshot>("helper/sources"),
+      ]);
       setProbe(p);
-      if (p.available) {
-        const s = await rpc.call<HelperSourcesSnapshot>("helper/sources");
-        setSources(s);
-        if (s.windows.length > 0 && !selectedWindowId) {
-          const meetingWin =
-            s.windows.find((w) =>
-              /腾讯会议|wemeet|zoom|teams|feishu|lark|meet|keynote|powerpoint|preview/i.test(
-                w.ownerName + " " + w.title,
-              ),
-            ) ?? s.windows[0];
-          setSelectedWindowId(meetingWin?.windowId);
+      setSources(s);
+      setWindowId((prev) => {
+        if (prev && s.windows.some((w) => w.windowId === prev)) return prev;
+        if (initialWindowTitle) {
+          const matched = s.windows.find(
+            (w) =>
+              w.title === initialWindowTitle ||
+              initialWindowTitle.includes(w.ownerName),
+          );
+          if (matched) return matched.windowId;
         }
-      }
+        return s.windows[0]?.windowId;
+      });
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      setLoadingSources(false);
     }
   }
 
   useEffect(() => {
-    if (open) {
-      setTitle(initialTitle);
-      setPresetId(defaultPresetId);
-      if (defaultCwd) setProjectCwd(defaultCwd);
-      else if (!projectCwd && projects[0]) setProjectCwd(projects[0].cwd);
-      void refreshProbe();
-    }
-  }, [open]);
+    if (!open) return;
+    setTitle(initialTitle ?? "");
+    setPresetId(defaultPresetId || "lab-meeting");
+    setProjectCwd(defaultCwd || projects[0]?.cwd || "/tmp");
+    setCaptureMode(initialCaptureMode);
+    setMicEnabled(initialMicEnabled);
+    setKeepAudio(initialKeepAudio);
+    setWindowQuery("");
+    setErr(null);
+    void refreshProbe();
+  }, [
+    open,
+    defaultPresetId,
+    defaultCwd,
+    initialTitle,
+    initialCaptureMode,
+    initialMicEnabled,
+    initialKeepAudio,
+  ]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  const allWindows = sources?.windows ?? [];
+  const filteredWindows = useMemo(() => {
+    const q = windowQuery.trim().toLowerCase();
+    if (!q) return allWindows;
+    return allWindows.filter((w) =>
+      `${w.ownerName} ${w.title} ${w.bundleId}`.toLowerCase().includes(q),
+    );
+  }, [allWindows, windowQuery]);
+
+  const selectedWindow = useMemo(
+    () => allWindows.find((w) => w.windowId === windowId),
+    [allWindows, windowId],
+  );
+
+  const screenAuthorized = Boolean(
+    sources?.screenRecordingAuthorized ?? probe?.screenRecordingAuthorized,
+  );
+  const micAuthorized = Boolean(probe?.microphoneAuthorized);
 
   if (!open) return null;
 
-  const selectedWindow = sources?.windows.find((w) => w.windowId === selectedWindowId);
-
   return (
-    <dialog open className="wide" onClose={onClose}>
-      <div className="dialog-in">
-        <div className="dialog-head">
-          <h2>{l("Pre-Meeting Capture & Preset Setup", "会前采集源与预设配置")}</h2>
-          <button type="button" onClick={onClose} aria-label={l("Close", "关闭")}>
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="panel" style={{ padding: 12, marginBottom: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <ShieldCheck size={16} />
-              <strong>{l("Native Helper", "本机采集助手")}</strong>
-              {probe ? (
-                probe.available ? (
-                  <>
-                    <span className="tag">macOS {probe.osVersion}</span>
-                    <span className={`status ${probe.screenRecordingAuthorized ? "completed" : "processing"}`}>
-                      {l("Screen", "录屏")}: {probe.screenRecordingAuthorized ? "✓" : l("Not Granted", "未授权")}
-                    </span>
-                    <span className={`status ${probe.speechAuthorized ? "completed" : "processing"}`}>
-                      {l("Speech", "语音")}: {probe.speechAuthorized ? "✓" : l("Pending", "待授权")}
-                    </span>
-                    <span className={`status ${probe.speechAnalyzerSupported ? "completed" : "frozen"}`}>
-                      SpeechAnalyzer: {probe.speechAnalyzerSupported ? "On-device ✓" : "Fallback"}
-                    </span>
-                  </>
-                ) : (
-                  <span className="status processing">{probe.error || l("Not installed", "未安装")}</span>
-                )
-              ) : (
-                <span className="muted small">{l("Probing…", "探测中…")}</span>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 6 }}>
-              {probe?.available && (!probe.screenRecordingAuthorized || !probe.speechAuthorized) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await rpc.call("helper/request-permissions", {
-                      mic: micEnabled,
-                      speech: true,
-                    });
-                    await refreshProbe();
-                  }}
-                >
-                  {l("Grant Permissions", "请求系统授权")}
-                </button>
-              )}
-              <button type="button" disabled={loading} onClick={refreshProbe}>
-                <RefreshCw size={14} />
-                {l("Refresh", "刷新")}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="form-field">
-          <label>{l("Meeting Title (leave blank to auto-draft from opening slide & speech)", "会议主题（留空则由首页 OCR 与开场语音自动抽取草稿）")}</label>
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={l("Optional — e.g. Weekly Group Meeting", "可选，例如：课题组周会")}
-          />
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <div className="form-field">
-            <label>{l("Meeting Preset", "会议类型预设")}</label>
-            <select value={presetId} onChange={(e) => setPresetId(e.target.value)}>
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label[locale]} — {p.description[locale].slice(0, 42)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="form-field">
-            <label>{l("Workspace Project", "所属工作区项目")}</label>
-            <select value={projectCwd} onChange={(e) => setProjectCwd(e.target.value)}>
-              {projects.map((p) => (
-                <option key={p.cwd} value={p.cwd}>
-                  {p.name} ({p.cwd})
-                </option>
-              ))}
-              {!projects.length && <option value="/tmp">/tmp</option>}
-            </select>
-          </div>
-        </div>
-
-        <div className="form-field">
-          <label>{l("Capture Mode", "采集模式")}</label>
-          <div className="tools">
-            {[
-              ["window", l("Window + App Audio (Passive)", "指定窗口 + 应用音频（旁路无感）")],
-              ["mic_only", l("Microphone Only (Offline / In-person)", "仅麦克风（线下讨论 / 无画面）")],
-              ["imported", l("Manual / Offline Import", "仅建卡（手动上传截图或转写）")],
-            ].map(([mode, text]) => (
-              <button
-                key={mode}
-                type="button"
-                className={captureMode === mode ? "primary" : ""}
-                onClick={() => setCaptureMode(mode as CaptureMode)}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {captureMode === "window" && (
-          <div className="form-field">
-            <label>{l("Authorized Window (never expands to full screen)", "选择授权窗口（绝不自动扩裁至全屏）")}</label>
-            {sources && sources.windows.length > 0 ? (
-              <select
-                value={selectedWindowId ?? ""}
-                onChange={(e) => setSelectedWindowId(Number(e.target.value) || undefined)}
-              >
-                {sources.windows.map((w) => (
-                  <option key={w.windowId} value={w.windowId}>
-                    [{w.ownerName}] {w.title} ({w.width}×{w.height})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className="muted small">
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="modal-card wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label={
+          isSwitch
+            ? l("Pick or Switch Target Window", "选择或切换会议窗口")
+            : l("Configure Capture Source & Start", "选择会议窗口与旁听配置")
+        }
+      >
+        <div className="dialog-in">
+          <div className="dialog-head">
+            <div>
+              <h2>
+                {isSwitch
+                  ? l("Pick or Switch Target Window", "选择或切换会议窗口")
+                  : l("Select Target App / Window", "选择要旁听的会议窗口与音源")}
+              </h2>
+              <p className="small muted" style={{ marginTop: 2 }}>
                 {l(
-                  "No authorized capture windows detected yet. Grant Screen Recording permission or switch to Mic Only / Manual Import.",
-                  "暂未获取到可用窗口列表。请先点击上方「请求系统授权」并刷新，或切换为「仅麦克风 / 手动导入」。",
+                  "Choose the presentation or meeting window (e.g. Tencent Meeting, Keynote, Preview, Safari) — agents observe silently without joining the call.",
+                  "选择要旁路捕获的桌面窗口（如腾讯会议、Keynote、Preview、Safari 等）—— Agent 只读旁听，不入会发言。",
                 )}
               </p>
+            </div>
+            <button type="button" onClick={onClose} aria-label={l("Close", "关闭")}>
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className={`perm-banner${screenAuthorized ? "" : " warn"}`}>
+            <div style={{ display: "grid", gap: 4 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                {screenAuthorized ? (
+                  <CheckCircle2 size={16} />
+                ) : (
+                  <ShieldAlert size={16} />
+                )}
+                <strong>
+                  {screenAuthorized
+                    ? l("Screen Recording Authorized", "屏幕录制权限已就绪")
+                    : l("Window capture requires macOS Screen Recording", "窗口截图/系统音频需要 macOS「屏幕录制」权限")}
+                </strong>
+              </div>
+              <div className="small muted" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <span>
+                  {l("Screen", "录屏")}:{" "}
+                  <b>{screenAuthorized ? l("Allowed", "已授权") : l("Not Allowed", "未授权")}</b>
+                </span>
+                <span>
+                  {l("Mic", "麦克风")}:{" "}
+                  <b>{micAuthorized ? l("Allowed", "已授权") : l("Check System", "需授权")}</b>
+                </span>
+                {probe && (
+                  <span>
+                    SpeechAnalyzer:{" "}
+                    <b>{probe.speechAnalyzerSupported ? l("Ready", "支持") : "macOS 26+"}</b>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="tools" style={{ margin: 0 }}>
+              <button
+                type="button"
+                disabled={loadingSources}
+                onClick={() => refreshProbe()}
+              >
+                <RefreshCw size={14} />
+                {loadingSources ? l("Scanning…", "扫描中…") : l("Refresh Windows", "刷新窗口")}
+              </button>
+              {!screenAuthorized && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={requestingPerm}
+                  onClick={async () => {
+                    setRequestingPerm(true);
+                    try {
+                      await rpc.call("helper/request-permissions", {
+                        mic: true,
+                        speech: true,
+                        openScreenSettings: true,
+                      });
+                      await refreshProbe();
+                    } finally {
+                      setRequestingPerm(false);
+                    }
+                  }}
+                >
+                  <ExternalLink size={14} />
+                  {requestingPerm
+                    ? l("Opening…", "正在打开…")
+                    : l("Authorize / Open Settings", "去授予录屏权限")}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="source-mode-row">
+            <button
+              type="button"
+              className={`source-mode-tab${captureMode === "window" ? " chosen" : ""}`}
+              onClick={() => setCaptureMode("window")}
+            >
+              <Monitor size={17} />
+              <div>
+                <div>{l("App / Window", "应用 / 会议窗口")}</div>
+                <div className="small muted">{l("Capture slides & app audio", "自动截 PPT + 系统音频")}</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              className={`source-mode-tab${captureMode === "mic_only" ? " chosen" : ""}`}
+              onClick={() => setCaptureMode("mic_only")}
+            >
+              <Mic size={17} />
+              <div>
+                <div>{l("Microphone Only", "仅本地麦克风")}</div>
+                <div className="small muted">{l("Offline / ambient speech", "离线旁听 · 可随时导入图")}</div>
+              </div>
+            </button>
+            {!isSwitch && (
+              <button
+                type="button"
+                className={`source-mode-tab${captureMode === "imported" ? " chosen" : ""}`}
+                onClick={() => setCaptureMode("imported")}
+              >
+                <FileText size={17} />
+                <div>
+                  <div>{l("Offline Import", "会后离线导入")}</div>
+                  <div className="small muted">{l("Upload transcript / slides", "仅创建档案卡片")}</div>
+                </div>
+              </button>
             )}
           </div>
-        )}
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 8 }}>
-          <div>
+          {!isSwitch && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+              <label className="form-field" style={{ margin: 0 }}>
+                <span>{l("Meeting Topic (optional)", "会议主题（可选）")}</span>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={l("Auto-filled from window / transcript if blank", "留空将根据窗口或内容自动提炼")}
+                />
+              </label>
+
+              <label className="form-field" style={{ margin: 0 }}>
+                <span>{l("Meeting Mode Preset", "会议形式预设")}</span>
+                <select value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label[locale]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="form-field" style={{ margin: 0 }}>
+                <span>{l("Project Workspace", "归档项目工作区")}</span>
+                <select value={projectCwd} onChange={(e) => setProjectCwd(e.target.value)}>
+                  {workspaceOptions.map((p) => (
+                    <option key={p.cwd} value={p.cwd}>
+                      {p.name} ({p.cwd})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+
+          {captureMode === "window" && (
+            <div style={{ marginTop: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <strong className="small">
+                  {l("Visible Apps & Windows", "当前检测到的应用与窗口")} ({allWindows.length})
+                </strong>
+                {selectedWindow && (
+                  <span className="tag">
+                    <Monitor size={12} />
+                    {l("Selected", "已选")}: {selectedWindow.ownerName} · {selectedWindow.width}×{selectedWindow.height}
+                  </span>
+                )}
+              </div>
+
+              <label className="search" style={{ marginTop: 8 }}>
+                <Search size={15} />
+                <input
+                  aria-label={l("Filter apps or windows", "筛选应用或窗口")}
+                  placeholder={l(
+                    "Filter by app name or bundle (e.g. 腾讯会议, Preview, Safari, Keynote)…",
+                    "按应用名称或窗口筛选（如：腾讯会议、Preview、Safari、Keynote）…",
+                  )}
+                  value={windowQuery}
+                  onChange={(e) => setWindowQuery(e.target.value)}
+                />
+              </label>
+
+              <div className="source-window-list">
+                {filteredWindows.length === 0 ? (
+                  <div className="panel" style={{ padding: 14 }}>
+                    <div style={{ fontWeight: 700 }}>
+                      {loadingSources
+                        ? l("Scanning open application windows…", "正在扫描打开的应用窗口…")
+                        : l("No matching windows found", "暂未检测到匹配的可见窗口")}
+                    </div>
+                    <p className="small muted" style={{ marginTop: 4 }}>
+                      {l(
+                        "Make sure Tencent Meeting or your slide window is open and not minimized, then click Refresh Windows.",
+                        "请确认腾讯会议或讲稿窗口已打开且未最小化，然后点击上方「刷新窗口」。若仍无法截取画面，请授予屏幕录制权限后刷新。",
+                      )}
+                    </p>
+                  </div>
+                ) : (
+                  filteredWindows.map((w) => {
+                    const selected = selectedWindow?.windowId === w.windowId;
+                    const recommended = isMeetingAppWindow(w);
+                    return (
+                      <button
+                        key={w.windowId}
+                        type="button"
+                        className={`source-window-item${selected ? " chosen" : ""}`}
+                        onClick={() => setWindowId(w.windowId)}
+                      >
+                        <div className="source-win-main">
+                          <div className="source-win-title">
+                            <span>{w.ownerName || w.title}</span>
+                            {recommended && (
+                              <span className="status live">
+                                {l("Meeting App", "会议应用")}
+                              </span>
+                            )}
+                            {selected && (
+                              <span className="tag">{l("Selected", "当前选中")}</span>
+                            )}
+                          </div>
+                          <div className="source-win-sub">
+                            {w.title}
+                            {w.bundleId ? ` · ${w.bundleId}` : ""}
+                          </div>
+                        </div>
+                        <div className="source-win-meta">
+                          {w.width}×{w.height} · #{w.windowId}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              {!screenAuthorized && selectedWindow && (
+                <div className="small muted" style={{ marginTop: 8 }}>
+                  {l(
+                    "Window detected! To capture frames & app audio from this window, enable MuseionHelper in System Settings → Privacy & Security → Screen Recording.",
+                    "已锁定目标窗口。点击「授予录屏权限」并在系统设置 → 隐私与安全性 → 屏幕录制中勾选 MuseionHelper，即可采集该窗口画面与音频。",
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", marginTop: 14 }}>
             <label className="check">
               <input
                 type="checkbox"
                 checked={micEnabled}
                 onChange={(e) => setMicEnabled(e.target.checked)}
               />
-              {l("Enable local microphone track (default off)", "开启本机麦克风独立音轨（默认关闭）")}
+              {l("Enable Local Mic", "同时开启本地麦克风")}
             </label>
+
             <label className="check">
               <input
                 type="checkbox"
                 checked={keepAudio}
                 onChange={(e) => setKeepAudio(e.target.checked)}
               />
-              {l("Save 30s FLAC audio segments locally (default off)", "在本地保留 30 秒分段 FLAC 录音（默认关闭）")}
+              {l("Keep Raw Audio Segments (m4a)", "保留分段原始录音（m4a）")}
             </label>
-          </div>
-          <div className="form-field" style={{ margin: 0 }}>
-            <label>{l("STT Language", "语音转写语种")}</label>
-            <select value={sttLocale} onChange={(e) => setSttLocale(e.target.value)}>
-              <option value="zh-CN">中文 + 英文术语 (zh-CN)</option>
-              <option value="en-US">English (en-US)</option>
-            </select>
-          </div>
-        </div>
 
-        <div className="dialog-foot">
-          <button type="button" onClick={onClose}>
-            {l("Cancel", "取消")}
-          </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={() =>
-              onStart({
-                title: title.trim(),
-                presetId,
-                projectCwd: projectCwd || projects[0]?.cwd || "/tmp",
-                captureMode,
-                windowId: captureMode === "window" ? selectedWindowId : undefined,
-                windowTitle: selectedWindow
-                  ? `${selectedWindow.ownerName} · ${selectedWindow.title}`
-                  : undefined,
-                micEnabled: captureMode === "mic_only" ? true : micEnabled,
-                keepAudio,
-                locale: sttLocale,
-              })
-            }
-          >
-            {l("Create & Begin", "创建卡片并开始")}
-          </button>
+            {!isSwitch && (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 650 }}>
+                <span className="small">{l("Speech Locale", "转写语言")}:</span>
+                <select
+                  value={sttLocale}
+                  onChange={(e) => setSttLocale(e.target.value)}
+                  style={{ padding: "4px 8px", borderRadius: 8, border: "1.4px solid var(--edge, var(--line))", background: "var(--card)" }}
+                >
+                  <option value="zh-CN">中文 (zh-CN)</option>
+                  <option value="en-US">English (en-US)</option>
+                </select>
+              </label>
+            )}
+          </div>
+
+          {err && (
+            <div className="panel" style={{ padding: 10, marginTop: 10, background: "var(--peach)", color: "var(--blue-ink)" }}>
+              {err}
+            </div>
+          )}
+
+          <div className="dialog-foot">
+            <button type="button" onClick={onClose}>
+              {l("Cancel", "取消")}
+            </button>
+            {captureMode === "window" && !selectedWindow && (
+              <button
+                type="button"
+                onClick={() => setCaptureMode("mic_only")}
+              >
+                <Mic size={15} />
+                {l("Use Mic Only Instead", "改用仅麦克风")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || (captureMode === "window" && !selectedWindow)}
+              onClick={async () => {
+                setBusy(true);
+                setErr(null);
+                try {
+                  await onStart({
+                    title: title.trim(),
+                    presetId,
+                    projectCwd: projectCwd || projects[0]?.cwd || "/tmp",
+                    captureMode,
+                    ...(captureMode === "window" && selectedWindow
+                      ? {
+                          windowId: selectedWindow.windowId,
+                          bundleId: selectedWindow.bundleId || undefined,
+                          windowTitle:
+                            selectedWindow.ownerName &&
+                            !selectedWindow.title.startsWith(selectedWindow.ownerName)
+                              ? `${selectedWindow.ownerName} · ${selectedWindow.title}`
+                              : selectedWindow.title,
+                        }
+                      : {}),
+                    micEnabled,
+                    keepAudio,
+                    locale: sttLocale,
+                  });
+                  onClose();
+                } catch (e) {
+                  setErr(e instanceof Error ? e.message : String(e));
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <Sparkles size={16} />
+              {busy
+                ? l("Starting…", "正在启动…")
+                : isSwitch
+                  ? l("Apply Window / Source", "应用窗口并开始捕获")
+                  : l("Start Listening", "确认开启旁听")}
+            </button>
+          </div>
         </div>
       </div>
-    </dialog>
+    </div>
   );
 }

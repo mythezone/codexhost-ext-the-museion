@@ -145,6 +145,21 @@ test("storage handles A->B->C->A->C revisits, frozen discussion visits, chapter 
     assert.equal(removed, 1);
     assert.equal(existsSync(flacPath), false);
     assert.equal(store.listPages(card.id).length, 2);
+
+    // Switching captureMode and sourceWindowTitle persists cleanly
+    const switchedToWindow = store.updateMeetingMetadata(card.id, {
+      captureMode: "window",
+      sourceWindowTitle: "腾讯会议 (1020×674)",
+    });
+    assert.equal(switchedToWindow.captureMode, "window");
+    assert.equal(switchedToWindow.sourceWindowTitle, "腾讯会议 (1020×674)");
+
+    const switchedToMic = store.updateMeetingMetadata(card.id, {
+      captureMode: "mic_only",
+      sourceWindowTitle: null,
+    });
+    assert.equal(switchedToMic.captureMode, "mic_only");
+    assert.equal(switchedToMic.sourceWindowTitle, undefined);
   } finally {
     store.close();
     rmSync(tmp, { recursive: true, force: true });

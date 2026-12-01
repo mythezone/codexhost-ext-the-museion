@@ -4,14 +4,17 @@ import {
   Camera,
   Check,
   Copy,
+  ExternalLink,
   FilePlus2,
   FileText,
   FolderPlus,
   Mic,
   MicOff,
+  Monitor,
   PauseCircle,
   PlayCircle,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   Star,
@@ -29,6 +32,7 @@ import type {
 } from "../shared/types";
 import { translate } from "../shared/i18n";
 import type { RpcClient } from "./rpc-client";
+import { SourceSetupModal } from "./SourceSetupModal";
 
 function formatClock(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000));
@@ -210,6 +214,7 @@ export function MeetingWorkspace({
   const [asking, setAsking] = useState(false);
   const [manualText, setManualText] = useState("");
   const [showManualInput, setShowManualInput] = useState(false);
+  const [switchSourceOpen, setSwitchSourceOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const pageTranscripts = useMemo(() => {
@@ -339,6 +344,21 @@ export function MeetingWorkspace({
             </h2>
           )}
           <span className="tag">{preset.label[locale]}</span>
+          <span className="tag">
+            {card.captureMode === "window" ? (
+              <>
+                <Monitor size={12} /> {card.sourceWindowTitle || l("No window bound", "未指定窗口")}
+              </>
+            ) : card.captureMode === "mic_only" ? (
+              <>
+                <Mic size={12} /> {l("Mic Only", "仅麦克风")}
+              </>
+            ) : (
+              <>
+                <FileText size={12} /> {l("Imported", "离线导入")}
+              </>
+            )}
+          </span>
           {card.sourceStatus === "interrupted" && (
             <span className="status processing">
               {l("Source Interrupted", "画面中断")}
@@ -364,6 +384,36 @@ export function MeetingWorkspace({
           </button>
         </div>
       </div>
+
+      {card.sourceStatus === "interrupted" && card.sourceStatusReason && (
+        <div className="perm-banner warn" style={{ marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <ShieldAlert size={16} />
+            <strong>{l("Capture Notice", "旁路捕获提示")}:</strong>
+            <span className="small">{card.sourceStatusReason}</span>
+          </div>
+          <div className="tools" style={{ margin: 0 }}>
+            <button type="button" onClick={() => setSwitchSourceOpen(true)}>
+              <Monitor size={14} />
+              {l("Switch Window", "切换窗口")}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                rpc.call("helper/request-permissions", {
+                  mic: true,
+                  speech: true,
+                  openScreenSettings: true,
+                })
+              }
+            >
+              <ExternalLink size={14} />
+              {l("Open Screen Settings", "打开录屏权限设置")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {detail.activeNudge && (
         <div className="ws-nudge-banner">
@@ -471,6 +521,14 @@ export function MeetingWorkspace({
         {/* CENTER: Control Bar, Slide, Visits, Transcripts, Notes */}
         <section className="ws-col ws-center">
           <div className="ws-control-bar">
+            <button
+              type="button"
+              onClick={() => setSwitchSourceOpen(true)}
+              title={l("Pick or switch target window", "选择或切换旁路窗口")}
+            >
+              <Monitor size={14} />
+              {l("Window", "选窗口")}
+            </button>
             <button
               type="button"
               onClick={() => runCmd("meetings/capture-now", { forceNewPage: false })}
@@ -830,6 +888,40 @@ export function MeetingWorkspace({
           </div>
         </aside>
       </div>
+
+      <SourceSetupModal
+        open={switchSourceOpen}
+        mode="switch"
+        locale={locale}
+        rpc={rpc}
+        presets={[preset]}
+        projects={[{ cwd: card.projectCwd, name: card.projectLabel }]}
+        defaultPresetId={preset.id}
+        defaultCwd={card.projectCwd}
+        initialCaptureMode={card.captureMode === "mic_only" ? "mic_only" : "window"}
+        initialWindowTitle={card.sourceWindowTitle}
+        initialMicEnabled={card.micEnabled}
+        initialKeepAudio={card.keepAudio}
+        onClose={() => setSwitchSourceOpen(false)}
+        onStart={async (cfg) => {
+          const cap = await rpc.call<{ started: boolean; error?: string }>(
+            "meetings/start-capture",
+            {
+              meetingId: card.id,
+              captureMode: cfg.captureMode === "mic_only" ? "mic_only" : "window",
+              ...(cfg.windowId != null ? { windowId: cfg.windowId } : {}),
+              ...(cfg.bundleId ? { bundleId: cfg.bundleId } : {}),
+              ...(cfg.windowTitle ? { sourceWindowTitle: cfg.windowTitle } : {}),
+              micEnabled: cfg.micEnabled,
+              keepAudio: cfg.keepAudio,
+            },
+          );
+          if (!cap.started && cap.error) {
+            throw new Error(cap.error);
+          }
+          await onRefresh();
+        }}
+      />
     </main>
   );
 }

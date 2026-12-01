@@ -7,7 +7,7 @@ import { listenAppearance, type Destination, type HostApi, type Project, type Su
 import { RpcClient, saveTextFile, watchEvents } from "./rpc-client";
 import { MuseionIcon } from "./MuseionIcon";
 import { Home } from "./Home";
-import { SourceSetupModal } from "./SourceSetupModal";
+import { SourceSetupModal, type SourceSelectionConfig } from "./SourceSetupModal";
 import { PresetEditorModal } from "./PresetEditorModal";
 import { MeetingWorkspace } from "./MeetingWorkspace";
 import { ReportReader } from "./ReportReader";
@@ -203,17 +203,7 @@ function App({
     return vars as CSSProperties;
   }, [theme]);
 
-  async function startMeeting(cfg: {
-    title: string;
-    presetId: string;
-    projectCwd: string;
-    captureMode: "window" | "mic_only" | "imported";
-    windowId?: number;
-    windowTitle?: string;
-    micEnabled: boolean;
-    keepAudio: boolean;
-    locale: string;
-  }) {
+  async function startMeeting(cfg: SourceSelectionConfig) {
     setBusy(true);
     setError("");
     try {
@@ -233,7 +223,10 @@ function App({
           "meetings/start-capture",
           {
             meetingId: card.id,
+            captureMode: cfg.captureMode,
             ...(cfg.windowId != null ? { windowId: cfg.windowId } : {}),
+            ...(cfg.bundleId ? { bundleId: cfg.bundleId } : {}),
+            ...(cfg.windowTitle ? { sourceWindowTitle: cfg.windowTitle } : {}),
             micEnabled: cfg.micEnabled,
             keepAudio: cfg.keepAudio,
           },
@@ -341,16 +334,10 @@ function App({
           setCwd={setCwd}
           heroArtUrl={heroArtUrl}
           busy={busy}
-          onQuickStart={async (title, presetId) => {
-            await startMeeting({
-              title,
-              presetId,
-              projectCwd: cwd || projects[0]?.cwd || "/tmp",
-              captureMode: "mic_only",
-              micEnabled: true,
-              keepAudio: Boolean(settings.keepAudioDefault),
-              locale: String(settings.sttLocale || "zh-CN"),
-            });
+          onQuickStart={(title, presetId) => {
+            setSetupInitialTitle(title);
+            setSetupInitialPreset(presetId || String(settings.defaultPresetId || "lab-meeting"));
+            setSetupOpen(true);
           }}
           onOpenSetup={(t = "", p) => {
             setSetupInitialTitle(t);
