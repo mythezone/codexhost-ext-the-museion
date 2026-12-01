@@ -1,8 +1,20 @@
 # The Museion · 缪斯殿
 
+<p align="center"><img src="packages/extension/assets/art/museion.webp" alt="The Museion" width="640"></p>
+
 **A silent, non-intrusive meeting & lecture companion for CodexHost.**
 
 The Museion sits alongside your live meeting (Tencent Meeting, Zoom, browser lectures, or in-person microphone sessions) without joining as a bot or hijacking your meeting app. A lightweight native helper captures your chosen window, detects slide changes without LLMs, aligns local OCR terms, transcribes speech in real time, and feeds CodexHost Harnesses to build structured per-slide notes, chapters, Q&A answers, and evidence-linked reports.
+
+## Screenshots
+
+| Hub · Editorial Paper | Hub · Obsidian Night |
+| --- | --- |
+| ![Hub Light](packages/extension/assets/screenshots/hub-light.webp) | ![Hub Dark](packages/extension/assets/screenshots/hub-dark.webp) |
+
+| Three-Column Workspace | Evidence-Linked Report Reader |
+| --- | --- |
+| ![Workspace](packages/extension/assets/screenshots/workspace.webp) | ![Report Reader](packages/extension/assets/screenshots/report-reader.webp) |
 
 ## Features
 

@@ -1,16 +1,22 @@
 import { randomUUID } from "node:crypto";
+import { sanitizeJsonValue } from "../shared/json.ts";
 import { createBackendEngine, methods } from "./rpc.ts";
 
 export async function activate(ctx) {
   const engine = await createBackendEngine(ctx);
   const receipts = new Map();
 
+  function toJsonReply(value) {
+    const clean = sanitizeJsonValue(value);
+    return clean === undefined ? null : clean;
+  }
+
   function getReceipt(id) {
     const item = receipts.get(id);
     if (!item) throw new Error("Unknown or expired operation");
     if (item.status === "pending") return { operationId: id, status: "pending" };
     if (item.status === "failed") throw new Error(item.error);
-    return item.value;
+    return toJsonReply(item.value);
   }
 
   for (const name of methods) {
@@ -21,7 +27,7 @@ export async function activate(ctx) {
       if (name === "museion/operations/get") {
         return getReceipt(params?.operationId);
       }
-      const promise = engine.call(name, params ?? {});
+      const promise = engine.call(name, params ?? {}).then(toJsonReply);
       const id = randomUUID();
       let timer;
       try {

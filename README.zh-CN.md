@@ -1,8 +1,20 @@
 # The Museion · 缪斯殿
 
+<p align="center"><img src="packages/extension/assets/art/museion.webp" alt="缪斯殿 The Museion" width="640"></p>
+
 **为 CodexHost 打造的「议事厅」同源会议与听课助手扩展。**
 
 在古希腊，缪斯殿（Museion）是记忆女神谟涅摩绪涅与九缪斯守护知识与学术的圣殿。**缪斯殿**以旁路无感方式伴随真实参会（腾讯会议、Zoom、浏览器学术报告或线下麦克风），不以机器人入会、不抢占会议客户端键鼠焦点；通过轻量原生 Helper 采集用户授权窗口与音轨，以零 LLM 算法检测画面切换与回访，并在本地实时转写与 OCR 术语对齐，再经由 CodexHost 委派多 Harness 席位生成分页笔记、探索性问题、随时溯源追问与带页码引用的会后总报告。
+
+## 界面预览
+
+| 首页 · 编辑纸页（浅色） | 首页 · 黑曜之夜（深色） |
+| --- | --- |
+| ![Hub Light](packages/extension/assets/screenshots/hub-light.webp) | ![Hub Dark](packages/extension/assets/screenshots/hub-dark.webp) |
+
+| 三栏会议工作台 | 带 `[P01]` 锚点的总报告阅读器 |
+| --- | --- |
+| ![Workspace](packages/extension/assets/screenshots/workspace.webp) | ![Report Reader](packages/extension/assets/screenshots/report-reader.webp) |
 
 ## 核心能力
 

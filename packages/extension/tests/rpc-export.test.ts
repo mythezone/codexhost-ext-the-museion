@@ -5,6 +5,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { createBackendEngine } from "../src/backend/rpc.ts";
+import { activate } from "../src/backend/index.mjs";
+import { RpcClient } from "../src/frontend/rpc-client.ts";
+import { z } from "zod";
+
+const jsonLiteral = z.union([z.string(), z.number().finite(), z.boolean(), z.null()]);
+type JsonVal = z.infer<typeof jsonLiteral> | JsonVal[] | { [k: string]: JsonVal };
+const strictJsonValue: z.ZodType<JsonVal> = z.lazy(() =>
+  z.union([jsonLiteral, z.array(strictJsonValue), z.record(z.string(), strictJsonValue)]),
+);
 
 test("RPC engine handles meeting lifecycle, slide import, chunked reads, traversal guards, and exports", async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "museion-rpc-"));
@@ -36,7 +45,7 @@ test("RPC engine handles meeting lifecycle, slide import, chunked reads, travers
       version: string;
       windowsAvailable: boolean;
     };
-    assert.equal(caps.version, "0.1.0");
+    assert.equal(caps.version, "0.1.1");
     assert.equal(caps.windowsAvailable, false);
 
     const { card } = (await engine.call("museion/meetings/create", {
@@ -121,6 +130,72 @@ test("RPC engine handles meeting lifecycle, slide import, chunked reads, travers
   } finally {
     await engine.dispose();
     await new Promise<void>((resolve) => stubServer.close(() => resolve()));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("RpcClient and backend activate omit undefined keys so strict Host JSON schemas accept all calls", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "museion-strict-json-"));
+  const handlers = new Map<string, (params?: unknown) => Promise<unknown>>();
+  const handle = await activate({
+    dataDir: tmp,
+    readSettings: async () => ({
+      externalEndpoint: "http://127.0.0.1:1",
+      clientToken: "offline-token",
+    }),
+    writeSettings: async (next: Record<string, unknown>) => next,
+    handle: (method: string, fn: (params?: unknown) => Promise<unknown>) => {
+      handlers.set(method, fn);
+    },
+  });
+
+  const strictStringify = (val: unknown) =>
+    JSON.stringify(val, (_k, v) => {
+      if (
+        v === undefined ||
+        typeof v === "function" ||
+        typeof v === "symbol" ||
+        (typeof v === "number" && !Number.isFinite(v))
+      ) {
+        throw new TypeError("Not a JSON value");
+      }
+      return v;
+    });
+
+  const rpc = new RpcClient({
+    invoke: async (method: string, params?: unknown) => {
+      strictJsonValue.parse(params);
+      const handler = handlers.get(method);
+      assert.ok(handler, `missing handler for ${method}`);
+      const res = await handler(params);
+      strictStringify(res);
+      strictJsonValue.parse(res);
+      return res;
+    },
+  });
+
+  try {
+    const { card } = await rpc.call<{ card: { id: string } }>("meetings/create", {
+      title: undefined,
+      presetId: "lab-meeting",
+      projectCwd: tmp,
+      captureMode: "mic_only",
+      sourceWindowTitle: undefined,
+      micEnabled: true,
+      keepAudio: false,
+      locale: "zh-CN",
+    });
+    assert.ok(card.id);
+
+    const cap = await rpc.call<{ started: boolean }>("meetings/start-capture", {
+      meetingId: card.id,
+      windowId: undefined,
+      micEnabled: true,
+      keepAudio: false,
+    });
+    assert.equal(typeof cap.started, "boolean");
+  } finally {
+    await handle.dispose();
     rmSync(tmp, { recursive: true, force: true });
   }
 });

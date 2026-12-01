@@ -1,3 +1,4 @@
+import { sanitizeJsonValue } from "../shared/json";
 import type { Locale } from "../shared/types";
 
 export type Backend = {
@@ -51,7 +52,8 @@ export class RpcClient {
     signal = this.signal,
   ): Promise<T> {
     signal?.throwIfAborted();
-    let v = await this.backend.invoke("museion/" + method, params);
+    const safeParams = (sanitizeJsonValue(params) ?? {}) as Record<string, unknown>;
+    let v = await this.backend.invoke("museion/" + method, safeParams);
     while (v?.operationId && v.status === "pending") {
       await pause(250, signal);
       signal?.throwIfAborted();

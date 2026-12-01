@@ -57,6 +57,9 @@ const files = new Map([[zipName, writeZip(members)]]);
 if (manifest.icon) {
   files.set(path.basename(manifest.icon), members.get(manifest.icon));
 }
+for (const shot of manifest.screenshots || []) {
+  files.set(path.basename(shot), members.get(shot));
+}
 files.set(
   "sources-" + manifest.id + ".json",
   Buffer.from(

@@ -1,7 +1,7 @@
 {
   "manifestVersion": 2,
   "id": "the-museion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": {
     "en": "The Museion",
     "zh-CN": "缪斯殿"
@@ -17,6 +17,12 @@
   "author": "mythezone",
   "categories": ["workflow", "tools"],
   "icon": "assets/icon.png",
+  "screenshots": [
+    "assets/screenshots/hub-light.webp",
+    "assets/screenshots/hub-dark.webp",
+    "assets/screenshots/workspace.webp",
+    "assets/screenshots/report-reader.webp"
+  ],
   "settingsSchema": [
     {
       "key": "language",

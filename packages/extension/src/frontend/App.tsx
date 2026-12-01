@@ -218,27 +218,37 @@ function App({
     setError("");
     try {
       const { card } = await rpc.call<{ card: MeetingCard }>("meetings/create", {
-        title: cfg.title || undefined,
+        ...(cfg.title ? { title: cfg.title } : {}),
         presetId: cfg.presetId,
         projectCwd: cfg.projectCwd,
         captureMode: cfg.captureMode,
-        sourceWindowTitle: cfg.windowTitle,
+        ...(cfg.windowTitle ? { sourceWindowTitle: cfg.windowTitle } : {}),
         micEnabled: cfg.micEnabled,
         keepAudio: cfg.keepAudio,
         locale: cfg.locale,
       });
+      let captureWarning = "";
       if (cfg.captureMode === "window" || cfg.captureMode === "mic_only") {
-        await rpc.call("meetings/start-capture", {
-          meetingId: card.id,
-          windowId: cfg.windowId,
-          micEnabled: cfg.micEnabled,
-          keepAudio: cfg.keepAudio,
-        });
+        const cap = await rpc.call<{ started: boolean; error?: string }>(
+          "meetings/start-capture",
+          {
+            meetingId: card.id,
+            ...(cfg.windowId != null ? { windowId: cfg.windowId } : {}),
+            micEnabled: cfg.micEnabled,
+            keepAudio: cfg.keepAudio,
+          },
+        );
+        if (!cap.started && cap.error) {
+          captureWarning = cap.error;
+        }
       }
       setSetupOpen(false);
       setActiveMeetingId(card.id);
       setSelectedPageId(null);
       setView("workspace");
+      if (captureWarning) {
+        setError(captureWarning);
+      }
       await refreshAll();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to start meeting");

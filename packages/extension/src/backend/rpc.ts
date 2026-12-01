@@ -271,7 +271,7 @@ export async function createBackendEngine(ctx: {
     switch (method) {
       case "capabilities":
         return {
-          version: "0.1.0",
+          version: "0.1.1",
           windowsAvailable: Boolean(ctx.windows?.available),
           clickThroughSupported: Boolean(ctx.windows?.clickThroughSupported),
         };
