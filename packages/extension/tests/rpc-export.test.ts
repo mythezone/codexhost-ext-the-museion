@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { sanitizeExportedHtml } from "../src/backend/export.ts";
 import { createBackendEngine } from "../src/backend/rpc.ts";
 import { activate } from "../src/backend/index.mjs";
 import { RpcClient } from "../src/frontend/rpc-client.ts";
@@ -45,7 +46,7 @@ test("RPC engine handles meeting lifecycle, slide import, chunked reads, travers
       version: string;
       windowsAvailable: boolean;
     };
-    assert.equal(caps.version, "0.1.2");
+    assert.equal(caps.version, "0.1.3");
     assert.equal(caps.windowsAvailable, false);
 
     const { card } = (await engine.call("museion/meetings/create", {
@@ -200,6 +201,146 @@ test("RpcClient and backend activate omit undefined keys so strict Host JSON sch
     assert.equal(typeof cap.started, "boolean");
   } finally {
     await handle.dispose();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("security hardening: HTML export sanitizes XSS with CSP and RPC enforces meetingId and image magic bytes", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "museion-sec-"));
+  const engine = await createBackendEngine({
+    dataDir: tmp,
+    readSettings: async () => ({
+      externalEndpoint: "http://127.0.0.1:1",
+      clientToken: "offline-token",
+    }),
+    writeSettings: async (next) => next,
+  });
+
+  try {
+    const { card } = (await engine.call("museion/meetings/create", {
+      title: "Security <script>alert(1)</script> Review",
+      presetId: "lab-meeting",
+      projectCwd: tmp,
+      captureMode: "imported",
+    })) as { card: { id: string } };
+
+    // 1. Standalone HTML export sanitizes unsafe Markdown/HTML & adds CSP
+    engine.store.saveReport(
+      card.id,
+      card.id,
+      [
+        "## Safe Section",
+        "",
+        "| Metric | Value |",
+        "| --- | --- |",
+        "| Latency | 12ms |",
+        "",
+        "- [x] Verify [Trusted](https://example.com)",
+        "- [ ] Strip [JS Link](javascript:alert(1)) and [Encoded](&#x6a;avascript:alert(1))",
+        "",
+        "<script>alert(1)</script>",
+        "",
+        '<img src=x onerror="alert(1)" />',
+        "",
+        '<svg onload="alert(1)"><circle /></svg>',
+        "",
+        "![svg-xss](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)",
+        "",
+        "![ok-png](data:image/png;base64,iVBORw0KGgo=)",
+      ].join("\n"),
+    );
+
+    const exported = (await engine.call("museion/export/html", {
+      meetingId: card.id,
+    })) as { content: string };
+
+    assert.match(exported.content, /<meta http-equiv="Content-Security-Policy"/);
+    assert.match(exported.content, /script-src 'none'/);
+    assert.match(exported.content, /<h2>Safe Section<\/h2>/);
+    assert.match(exported.content, /<table>/);
+    assert.match(
+      exported.content,
+      /<a href="https:\/\/example\.com" rel="noopener noreferrer">Trusted<\/a>/,
+    );
+    assert.match(exported.content, /<input type="checkbox" disabled checked \/>/);
+    assert.match(exported.content, /<img src="data:image\/png;base64,iVBORw0KGgo="/);
+    assert.equal(/<script/i.test(exported.content), false);
+    assert.equal(/onerror=/i.test(exported.content), false);
+    assert.equal(/onload=/i.test(exported.content), false);
+    assert.equal(/<svg/i.test(exported.content), false);
+    assert.equal(/javascript:/i.test(exported.content), false);
+    assert.equal(/image\/svg\+xml/i.test(exported.content), false);
+
+    // Direct HTML sanitizer handles nested tags and legacy vectors
+    const nested = sanitizeExportedHtml(
+      '<scr<script>alert(1)</script>ipt>x</script><iframe src="https://evil"></iframe><a href="vbscript:x">bad</a><p onclick="evil()">hi</p>',
+    );
+    assert.equal(/<script|<iframe|vbscript:|onclick=/i.test(nested), false);
+    assert.match(nested, /<p>hi<\/p>/);
+
+    // 2. delete-audio rejects traversal & nonexistent meetingId
+    await assert.rejects(
+      engine.call("museion/meetings/delete-audio", { meetingId: "../outside" }),
+      /Invalid meetingId/,
+    );
+    await assert.rejects(
+      engine.call("museion/meetings/delete-audio", { meetingId: "missing-1234" }),
+      /Meeting not found/,
+    );
+
+    // 3. import-slide checks meetingId, DB existence, and image magic bytes before writing
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    await assert.rejects(
+      engine.call("museion/meetings/import-slide", {
+        meetingId: "../escape",
+        imageBase64: pngBase64,
+      }),
+      /Invalid meetingId/,
+    );
+    await assert.rejects(
+      engine.call("museion/meetings/import-slide", {
+        meetingId: "nonexistent-001",
+        imageBase64: pngBase64,
+      }),
+      /Meeting not found/,
+    );
+    assert.equal(existsSync(path.join(tmp, "meetings", "nonexistent-001")), false);
+
+    // Reject spoofed non-image bytes even when ext='.png' is supplied
+    await assert.rejects(
+      engine.call("museion/meetings/import-slide", {
+        meetingId: card.id,
+        ext: ".png",
+        imageBase64: Buffer.from("<script>alert(1)</script>").toString("base64"),
+      }),
+      /Invalid slide image/,
+    );
+
+    // Accept genuine PNG, JPEG, and WebP magic headers (canonicalizing extension by content)
+    const jpegBuf = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const webpBuf = Buffer.concat([
+      Buffer.from("RIFF", "ascii"),
+      Buffer.from([0x04, 0x00, 0x00, 0x00]),
+      Buffer.from("WEBP", "ascii"),
+    ]);
+
+    const jpgPage = (await engine.call("museion/meetings/import-slide", {
+      meetingId: card.id,
+      ext: ".png",
+      imageBase64: jpegBuf.toString("base64"),
+      ocrTitle: "JPEG Slide",
+    })) as { page: { slideRelPath: string } };
+    assert.ok(jpgPage.page.slideRelPath.endsWith(".jpg"));
+
+    const webpPage = (await engine.call("museion/meetings/import-slide", {
+      meetingId: card.id,
+      imageBase64: webpBuf.toString("base64"),
+      ocrTitle: "WebP Slide",
+    })) as { page: { slideRelPath: string } };
+    assert.ok(webpPage.page.slideRelPath.endsWith(".webp"));
+  } finally {
+    await engine.dispose();
     rmSync(tmp, { recursive: true, force: true });
   }
 });

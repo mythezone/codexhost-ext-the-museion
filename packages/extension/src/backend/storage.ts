@@ -26,6 +26,15 @@ import type {
 const nowIso = () => new Date().toISOString();
 const uid = () => randomUUID().slice(0, 12);
 
+export const SAFE_MEETING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+export function assertValidMeetingId(meetingId: string): string {
+  if (typeof meetingId !== "string" || !SAFE_MEETING_ID_RE.test(meetingId)) {
+    throw new Error("Invalid meetingId");
+  }
+  return meetingId;
+}
+
 function safeJsonParse<T>(raw: unknown, fallback: T): T {
   if (typeof raw !== "string" || !raw) return fallback;
   try {
@@ -54,8 +63,18 @@ export class MuseionStore {
     this.db.close();
   }
 
+  resolveMeetingDirectory(meetingId: string): string {
+    assertValidMeetingId(meetingId);
+    const base = path.resolve(this.meetingsDir);
+    const dir = path.resolve(base, meetingId);
+    if (!dir.startsWith(base + path.sep) || path.dirname(dir) !== base) {
+      throw new Error("Invalid meetingId path boundary");
+    }
+    return dir;
+  }
+
   meetingDirectory(meetingId: string): string {
-    const dir = path.join(this.meetingsDir, meetingId);
+    const dir = this.resolveMeetingDirectory(meetingId);
     mkdirSync(path.join(dir, "slides"), { recursive: true });
     mkdirSync(path.join(dir, "thumbs"), { recursive: true });
     return dir;
@@ -599,10 +618,11 @@ export class MuseionStore {
   }
 
   deleteMeeting(meetingId: string): boolean {
+    const dir = this.resolveMeetingDirectory(meetingId);
     const res = this.db.prepare("DELETE FROM meetings WHERE id = ?").run(meetingId);
     this.db.prepare("DELETE FROM meeting_fts WHERE meeting_id = ?").run(meetingId);
     if (res.changes > 0) {
-      rmSync(path.join(this.meetingsDir, meetingId), { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
       this.emitEvent(meetingId, "meeting.deleted", { meetingId });
       return true;
     }
@@ -1563,8 +1583,15 @@ export class MuseionStore {
   }
 
   deleteAudioSegmentsOnly(meetingId: string): number {
-    const dir = path.join(this.meetingsDir, meetingId, "audio");
-    rmSync(dir, { recursive: true, force: true });
+    const meetingDir = this.resolveMeetingDirectory(meetingId);
+    if (!this.getMeetingCard(meetingId)) {
+      throw new Error("Meeting not found");
+    }
+    const audioDir = path.resolve(meetingDir, "audio");
+    if (!audioDir.startsWith(meetingDir + path.sep) || path.dirname(audioDir) !== meetingDir) {
+      throw new Error("Invalid meeting audio path boundary");
+    }
+    rmSync(audioDir, { recursive: true, force: true });
     const res = this.db.prepare("DELETE FROM audio_segments WHERE meeting_id = ?").run(meetingId);
     this.emitEvent(meetingId, "audio.deleted", { meetingId });
     return Number(res.changes);

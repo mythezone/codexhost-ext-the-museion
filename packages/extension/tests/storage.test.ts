@@ -160,6 +160,23 @@ test("storage handles A->B->C->A->C revisits, frozen discussion visits, chapter 
     });
     assert.equal(switchedToMic.captureMode, "mic_only");
     assert.equal(switchedToMic.sourceWindowTitle, undefined);
+
+    // Traversal and nonexistent meetingId checks must fail before touching disk
+    const siblingAudio = path.join(tmp, "outside", "audio");
+    mkdirSync(siblingAudio, { recursive: true });
+    const siblingKeep = path.join(siblingAudio, "keep.flac");
+    writeFileSync(siblingKeep, "keep");
+
+    const ghostAudio = path.join(tmp, "meetings", "missing-1234", "audio");
+    mkdirSync(ghostAudio, { recursive: true });
+    const ghostKeep = path.join(ghostAudio, "keep.flac");
+    writeFileSync(ghostKeep, "ghost");
+
+    assert.throws(() => store.deleteAudioSegmentsOnly("../outside"), /Invalid meetingId/);
+    assert.throws(() => store.deleteMeeting("../outside"), /Invalid meetingId/);
+    assert.throws(() => store.deleteAudioSegmentsOnly("missing-1234"), /Meeting not found/);
+    assert.equal(existsSync(siblingKeep), true);
+    assert.equal(existsSync(ghostKeep), true);
   } finally {
     store.close();
     rmSync(tmp, { recursive: true, force: true });

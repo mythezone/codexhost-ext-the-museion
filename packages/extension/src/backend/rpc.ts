@@ -10,7 +10,7 @@ import { HelperManager } from "./helper-manager.ts";
 import { HudServer, type HudState } from "./hud-server.ts";
 import { alignTranscriptTerms, parseCustomGlossary } from "./ocr-align.ts";
 import { MuseionOrchestrator } from "./orchestrator.ts";
-import { MuseionStore } from "./storage.ts";
+import { MuseionStore, SAFE_MEETING_ID_RE } from "./storage.ts";
 
 const handlers = [
   "capabilities",
@@ -59,6 +59,38 @@ export const methods = [...handlers, "operations/get"].map(
   (m) => "museion/" + m,
 );
 
+const meetingIdSchema = z.string().regex(SAFE_MEETING_ID_RE, "Invalid meetingId");
+
+export function detectSlideImageFormat(buf: Buffer): ".png" | ".jpg" | ".webp" | null {
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return ".png";
+  }
+  // JPEG signature: FF D8 FF
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return ".jpg";
+  }
+  // WebP signature: "RIFF" <4-byte size> "WEBP"
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return ".webp";
+  }
+  return null;
+}
+
 const ALLOWED_IMAGE_MIMES = new Map<string, string>([
   [".png", "image/png"],
   [".jpg", "image/jpeg"],
@@ -67,7 +99,7 @@ const ALLOWED_IMAGE_MIMES = new Map<string, string>([
 ]);
 
 function resolveMeetingAsset(store: MuseionStore, meetingId: string, relPath: string): string {
-  const base = path.resolve(store.meetingDirectory(meetingId));
+  const base = path.resolve(store.resolveMeetingDirectory(meetingId));
   const candidate = path.resolve(base, relPath);
   if (!candidate.startsWith(base + path.sep)) {
     throw new Error("Invalid media asset path");
@@ -272,7 +304,7 @@ export async function createBackendEngine(ctx: {
     switch (method) {
       case "capabilities":
         return {
-          version: "0.1.2",
+          version: "0.1.3",
           windowsAvailable: Boolean(ctx.windows?.available),
           clickThroughSupported: Boolean(ctx.windows?.clickThroughSupported),
         };
@@ -356,12 +388,12 @@ export async function createBackendEngine(ctx: {
         return { card };
       }
       case "meetings/get": {
-        const detail = store.getMeetingDetail(z.string().min(1).parse(p.meetingId));
+        const detail = store.getMeetingDetail(meetingIdSchema.parse(p.meetingId));
         if (!detail) throw new Error("Meeting not found");
         return { detail, activeCapture: helper.getActiveCapture() };
       }
       case "meetings/update-metadata": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const card = store.updateMeetingMetadata(meetingId, {
           ...(typeof p.title === "string"
             ? { title: { value: p.title, source: "manual", confirmed: p.confirmTitle !== false } }
@@ -396,7 +428,7 @@ export async function createBackendEngine(ctx: {
         return { card };
       }
       case "meetings/start-capture": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
         const windowId = typeof p.windowId === "number" ? p.windowId : undefined;
@@ -439,7 +471,7 @@ export async function createBackendEngine(ctx: {
         return started;
       }
       case "meetings/stop-capture": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         await helper.stopCapture(meetingId);
         const card = store.updateMeetingMetadata(meetingId, {
           status: p.generateReport === false ? "completed" : "processing",
@@ -452,32 +484,41 @@ export async function createBackendEngine(ctx: {
         return { card };
       }
       case "meetings/delete": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         await helper.stopCapture(meetingId);
         return { deleted: store.deleteMeeting(meetingId) };
       }
       case "meetings/delete-audio": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         return { removedSegments: store.deleteAudioSegmentsOnly(meetingId) };
       }
       case "meetings/capture-now": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const sent = helper.sendCommand("capture_now", {
           forceNewPage: Boolean(p.forceNewPage),
         });
         return { sent, meetingId };
       }
       case "meetings/import-slide": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
+        const card = store.getMeetingCard(meetingId);
+        if (!card) throw new Error("Meeting not found");
         const base64 = z.string().min(1).max(2_000_000).parse(p.imageBase64);
-        const ext = p.ext === ".jpg" || p.ext === ".webp" ? p.ext : ".png";
         const buf = Buffer.from(base64, "base64");
+        const detectedExt = detectSlideImageFormat(buf);
+        if (!detectedExt) {
+          throw new Error("Invalid slide image: expected PNG, JPEG, or WebP");
+        }
         const dir = store.meetingDirectory(meetingId);
         const id = `slide-imp-${randomUUID().slice(0, 6)}`;
-        const slideRel = `slides/${id}${ext}`;
-        await mkdir(path.join(dir, "slides"), { recursive: true });
-        await writeFile(path.join(dir, slideRel), buf);
-        const card = store.getMeetingCard(meetingId)!;
+        const slideRel = `slides/${id}${detectedExt}`;
+        const slidesDir = path.resolve(dir, "slides");
+        const targetPath = path.resolve(slidesDir, `${id}${detectedExt}`);
+        if (!targetPath.startsWith(slidesDir + path.sep) || path.dirname(targetPath) !== slidesDir) {
+          throw new Error("Invalid slide output path");
+        }
+        await mkdir(slidesDir, { recursive: true });
+        await writeFile(targetPath, buf);
         const elapsed =
           typeof p.timestampMs === "number"
             ? p.timestampMs
@@ -502,7 +543,7 @@ export async function createBackendEngine(ctx: {
         return res;
       }
       case "meetings/import-transcript": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const rawText = z.string().min(1).parse(p.text);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
@@ -538,7 +579,7 @@ export async function createBackendEngine(ctx: {
         return { segment: seg };
       }
       case "meetings/toggle-freeze": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
         const next = typeof p.frozen === "boolean" ? p.frozen : !card.frozen;
@@ -554,7 +595,7 @@ export async function createBackendEngine(ctx: {
         return { card: updated };
       }
       case "meetings/toggle-mic": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
         const next = typeof p.micEnabled === "boolean" ? p.micEnabled : !card.micEnabled;
@@ -562,7 +603,7 @@ export async function createBackendEngine(ctx: {
         return { card: store.updateMeetingMetadata(meetingId, { micEnabled: next }) };
       }
       case "meetings/toggle-keep-audio": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
         const next = typeof p.keepAudio === "boolean" ? p.keepAudio : !card.keepAudio;
@@ -570,7 +611,7 @@ export async function createBackendEngine(ctx: {
         return { card: store.updateMeetingMetadata(meetingId, { keepAudio: next }) };
       }
       case "meetings/split-chapter": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const card = store.getMeetingCard(meetingId);
         if (!card) throw new Error("Meeting not found");
         const atMs =
@@ -588,7 +629,7 @@ export async function createBackendEngine(ctx: {
         return res;
       }
       case "meetings/update-chapter": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const chapterId = z.string().min(1).parse(p.chapterId);
         return {
           chapter: store.updateChapter(meetingId, chapterId, {
@@ -599,7 +640,7 @@ export async function createBackendEngine(ctx: {
         };
       }
       case "meetings/star-page": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const pageId = z.string().min(1).parse(p.pageId);
         const page = store.toggleStarPage(
           meetingId,
@@ -610,11 +651,11 @@ export async function createBackendEngine(ctx: {
         return { page };
       }
       case "meetings/undo-auto-page": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         return store.undoLastAutoPage(meetingId);
       }
       case "meetings/update-artifact": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const artifactId = z.string().min(1).parse(p.artifactId);
         return {
           artifact: store.updateArtifact(meetingId, artifactId, {
@@ -624,7 +665,7 @@ export async function createBackendEngine(ctx: {
         };
       }
       case "meetings/trigger-role": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const roleId = z.string().min(1).parse(p.roleId);
         const run = await orchestrator.triggerRoleManually(
           meetingId,
@@ -634,7 +675,7 @@ export async function createBackendEngine(ctx: {
         return { run };
       }
       case "meetings/ask": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const question = z.string().min(1).max(4000).parse(p.question);
         const scope =
           p.scope === "page" || p.scope === "chapter" ? p.scope : "meeting";
@@ -646,11 +687,11 @@ export async function createBackendEngine(ctx: {
         return { qa };
       }
       case "meetings/generate-report": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         return orchestrator.generateReport(meetingId);
       }
       case "media/thumb": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const pageId = z.string().min(1).parse(p.pageId);
         const page = store.getPage(meetingId, pageId);
         if (!page) throw new Error("Slide page not found");
@@ -665,7 +706,7 @@ export async function createBackendEngine(ctx: {
         };
       }
       case "media/slide-chunk": {
-        const meetingId = z.string().min(1).parse(p.meetingId);
+        const meetingId = meetingIdSchema.parse(p.meetingId);
         const pageId = z.string().min(1).parse(p.pageId);
         const page = store.getPage(meetingId, pageId);
         if (!page) throw new Error("Slide page not found");
@@ -708,7 +749,7 @@ export async function createBackendEngine(ctx: {
         };
       }
       case "export/markdown": {
-        const detail = store.getMeetingDetail(z.string().min(1).parse(p.meetingId));
+        const detail = store.getMeetingDetail(meetingIdSchema.parse(p.meetingId));
         if (!detail) throw new Error("Meeting not found");
         return {
           filename: `${detail.card.id}.md`,
@@ -716,7 +757,7 @@ export async function createBackendEngine(ctx: {
         };
       }
       case "export/html": {
-        const detail = store.getMeetingDetail(z.string().min(1).parse(p.meetingId));
+        const detail = store.getMeetingDetail(meetingIdSchema.parse(p.meetingId));
         if (!detail) throw new Error("Meeting not found");
         return {
           filename: `${detail.card.id}.html`,
