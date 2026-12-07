@@ -46,7 +46,7 @@ test("RPC engine handles meeting lifecycle, slide import, chunked reads, travers
       version: string;
       windowsAvailable: boolean;
     };
-    assert.equal(caps.version, "0.1.3");
+    assert.equal(caps.version, "0.1.4");
     assert.equal(caps.windowsAvailable, false);
 
     const { card } = (await engine.call("museion/meetings/create", {

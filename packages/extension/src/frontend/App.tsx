@@ -488,8 +488,16 @@ export function mountWorkspace(
           ? "host"
           : "self";
 
+  const host = container.ownerDocument.createElement("div");
+  host.style.width = "100%";
+  host.style.minWidth = "0";
+  host.style.containerType = "inline-size";
+  host.style.height = scrollMode === "self" ? "100%" : "auto";
+  if (scrollMode === "host") host.style.minHeight = "100%";
+  container.replaceChildren(host);
+
   const rpc = new RpcClient(api.backend, signal);
-  const reactRoot = createRoot(container);
+  const reactRoot = createRoot(host);
   reactRoot.render(
     <App
       api={api}
@@ -502,6 +510,6 @@ export function mountWorkspace(
 
   return () => {
     reactRoot.unmount();
-    container.replaceChildren();
+    host.remove();
   };
 }

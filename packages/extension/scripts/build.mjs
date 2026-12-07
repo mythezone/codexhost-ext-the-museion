@@ -26,6 +26,7 @@ async function buildFrontend(output) {
     prefix({
       prefix: root,
       transform(_prefix, selector, prefixed) {
+        if (selector.startsWith(root)) return selector;
         if (/^(?:html|body|:root)\b/.test(selector)) {
           return selector.replace(/^(?:html|body|:root)/, root);
         }
@@ -34,6 +35,25 @@ async function buildFrontend(output) {
         return prefixed;
       },
     }),
+    {
+      postcssPlugin: "museion-container-responsive",
+      OnceExit(cssRoot) {
+        cssRoot.walkAtRules("media", (atRule) => {
+          const match = atRule.params.match(
+            /^(?:screen\s+and\s+)?\(\s*max-width\s*:\s*([^)]+)\)$/i,
+          );
+          if (match) {
+            atRule.name = "container";
+            atRule.params = `(max-width: ${match[1].trim()})`;
+          }
+        });
+        cssRoot.walkDecls((decl) => {
+          if (decl.value.includes("vw") && !decl.value.includes("100vw")) {
+            decl.value = decl.value.replace(/(\d(?:\.\d+)?|\.\d+)vw\b/g, "$1cqw");
+          }
+        });
+      },
+    },
   ]).process(rawCss, { from: undefined });
 
   const css = (await transform(scoped.css, { loader: "css", minify: true })).code;

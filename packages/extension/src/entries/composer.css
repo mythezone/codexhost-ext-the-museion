@@ -32,3 +32,177 @@ button[data-museion-command]:hover {
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+
+.museion-rs-guide-cell {
+  width: 380px;
+  max-width: 100%;
+}
+
+.museion-rs-guide-entry {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 20px;
+  color: var(--dsw-alias-label-primary, light-dark(#171717, #f1f5f9));
+  font: inherit;
+  text-align: left;
+  background: var(--dsw-alias-bg-layer-1, light-dark(#ffffff, #1a1b1e));
+  border: 0.5px solid var(--dsw-alias-border-l3, light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.14)));
+  border-radius: var(--dsw-radius-xl, 20px);
+  cursor: pointer;
+}
+
+.museion-rs-guide-entry:hover {
+  background: var(--dsw-alias-interactive-bg-hover, light-dark(#f4f5f7, #26282e));
+}
+
+.museion-rs-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+}
+
+.museion-rs-icon img {
+  display: block;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border-radius: 5px;
+}
+
+.museion-rs-guide-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.museion-rs-guide-title {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.museion-rs-guide-desc {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, light-dark(#6b7280, #9ca3af));
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.museion-rs-surface {
+  --cx-page-bg: var(--dsw-alias-bg-layer-1, light-dark(#ffffff, #1a1b1e));
+  --cx-page-surface: var(--dsw-alias-bg-layer-2, light-dark(#f6f7f9, #24262b));
+  --cx-page-text: var(--dsw-alias-label-primary, light-dark(#171717, #f1f5f9));
+  --cx-page-text-muted: var(--dsw-alias-label-secondary, light-dark(#525252, #9ca3af));
+  --cx-page-border: var(--dsw-alias-border-l2, light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.14)));
+  --cx-page-accent: var(--dsw-alias-state-business-primary, #2563eb);
+  --cx-page-danger: var(--dsw-alias-state-error-primary, #dc2626);
+  --cx-page-radius: var(--dsw-radius-md, 10px);
+  position: absolute;
+  inset: 38px 0 0 0;
+  z-index: calc(var(--dsh-dockkit-dock-layer, 10) + 5);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--dsw-alias-bg-base, var(--cx-page-bg));
+  color: var(--cx-page-text);
+  border-left: 0.5px solid var(--dsw-alias-border-l3, var(--cx-page-border));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(var(--dsh-sidebar-width, 100%));
+  transition:
+    transform var(--ds-transition-duration-slow, 220ms) var(--ds-ease-in-out, ease),
+    opacity 120ms ease,
+    visibility 0s linear var(--ds-transition-duration-slow, 220ms);
+}
+
+[data-sidebar-right-panel][data-sidebar-right-open] .museion-rs-surface {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    transform var(--ds-transition-duration-slow, 220ms) var(--ds-ease-in-out, ease),
+    opacity 120ms ease;
+}
+
+.museion-rs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px 0 14px;
+  flex: none;
+  border-bottom: 0.5px solid var(--cx-page-border);
+  background: var(--cx-page-bg);
+}
+
+.museion-rs-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.museion-rs-header .museion-rs-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.museion-rs-header .museion-rs-icon img {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.museion-rs-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.museion-rs-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cx-page-text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.museion-rs-close:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 12%, transparent));
+  color: var(--cx-page-text);
+}
+
+.museion-rs-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
