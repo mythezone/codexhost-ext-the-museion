@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,7 +21,8 @@ export interface ActiveCaptureState {
   bundleId?: string;
   audioLevels: { meetingOutput: number; localMic: number; timestampMs: number };
   lastHotkey?: { action: string; label: string; timestampMs: number };
-  startedAtMs: number;
+  captureId: string;
+  offsetMs: number;
 }
 
 export class HelperManager {
@@ -152,8 +154,12 @@ export class HelperManager {
 
     await this.stopCapture();
 
-    const meetingDir = this.store.meetingDirectory(meetingId);
-    const args = ["run", "--meeting-dir", meetingDir, "--locale", opts.locale || "zh-CN"];
+    // The native helper restarts its page, speech and audio counters on every launch.
+    const captureId = `capture-${randomUUID()}`;
+    const captureDir = path.join(this.store.meetingDirectory(meetingId), captureId);
+    const card = this.store.getMeetingCard(meetingId)!;
+    const offsetMs = Math.max(0, Date.now() - Date.parse(card.startedAt));
+    const args = ["run", "--meeting-dir", captureDir, "--locale", opts.locale || "zh-CN"];
     if (opts.windowId) args.push("--window-id", String(opts.windowId));
     if (opts.bundleId) args.push("--bundle-id", opts.bundleId);
     if (opts.micEnabled) args.push("--mic");
@@ -169,7 +175,8 @@ export class HelperManager {
       windowId: opts.windowId,
       bundleId: opts.bundleId,
       audioLevels: { meetingOutput: 0, localMic: 0, timestampMs: 0 },
-      startedAtMs: Date.now(),
+      captureId,
+      offsetMs,
     };
     this.active = state;
 
@@ -181,7 +188,7 @@ export class HelperManager {
       while ((nl = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
-        if (line) this.handleHelperLine(meetingId, line);
+        if (line) this.handleHelperLine(state, line);
       }
     });
 
@@ -252,7 +259,7 @@ export class HelperManager {
     });
   }
 
-  private handleHelperLine(meetingId: string, line: string) {
+  private handleHelperLine({ meetingId, captureId, offsetMs }: ActiveCaptureState, line: string) {
     let ev: { type: string; tsMs?: number; payload?: Record<string, unknown> };
     try {
       ev = JSON.parse(line);
@@ -260,6 +267,8 @@ export class HelperManager {
       return;
     }
     const p = ev.payload ?? {};
+    const meetingMs = (value: unknown) => offsetMs + Number(value ?? 0);
+    const captureKey = (id: unknown) => `${captureId}-${id}`;
 
     switch (ev.type) {
       case "audio_levels":
@@ -267,7 +276,7 @@ export class HelperManager {
           this.active.audioLevels = {
             meetingOutput: Number(p.meetingOutput ?? 0),
             localMic: Number(p.localMic ?? 0),
-            timestampMs: Number(p.timestampMs ?? 0),
+            timestampMs: meetingMs(p.timestampMs),
           };
         }
         break;
@@ -292,7 +301,7 @@ export class HelperManager {
         });
         break;
       case "slide_page": {
-        const pageId = String(p.pageId || "");
+        const pageId = captureKey(p.pageId);
         const slideRel = path.relative(
           this.store.meetingDirectory(meetingId),
           String(p.slidePath || ""),
@@ -303,9 +312,9 @@ export class HelperManager {
         );
         this.store.recordNewSlidePage(meetingId, {
           pageId,
-          parentPageId: typeof p.parentPageId === "string" ? p.parentPageId : null,
-          visitStartMs: Number(p.visitStartMs ?? 0),
-          capturedAtMs: Number(p.capturedAtMs ?? 0),
+          parentPageId: typeof p.parentPageId === "string" ? captureKey(p.parentPageId) : null,
+          visitStartMs: meetingMs(p.visitStartMs),
+          capturedAtMs: meetingMs(p.capturedAtMs),
           pHashHex: String(p.pHashHex ?? ""),
           sceneKind: (p.sceneKind as SlidePage["sceneKind"]) ?? "slide",
           manual: Boolean(p.manual),
@@ -322,11 +331,11 @@ export class HelperManager {
         break;
       }
       case "slide_revisit": {
-        const pageId = String(p.pageId || "");
+        const pageId = captureKey(p.pageId);
         try {
           this.store.recordSlideRevisit(meetingId, {
             pageId,
-            visitStartMs: Number(p.visitStartMs ?? 0),
+            visitStartMs: meetingMs(p.visitStartMs),
             manual: Boolean(p.manual),
           });
           this.onSlideOrTranscript?.(meetingId);
@@ -339,7 +348,7 @@ export class HelperManager {
         const rawText = String(p.text ?? "").trim();
         if (!rawText) break;
         const isFinal = Boolean(p.isFinal);
-        const t0Ms = Number(p.t0Ms ?? 0);
+        const t0Ms = meetingMs(p.t0Ms);
         const pages = this.store.listPages(meetingId);
         const visits = this.store.listVisits(meetingId);
         const activeVisit =
@@ -355,10 +364,10 @@ export class HelperManager {
           : [];
 
         this.store.upsertTranscript(meetingId, {
-          id: String(p.segmentId || `seg-${t0Ms}`),
+          id: captureKey(p.segmentId || `seg-${t0Ms}`),
           track: (p.track as "meeting_output" | "local_mic") ?? "meeting_output",
           t0Ms,
-          t1Ms: Number(p.t1Ms ?? t0Ms),
+          t1Ms: meetingMs(p.t1Ms ?? p.t0Ms),
           rawText,
           alignedTerms: aligned,
           isFinal,
@@ -374,9 +383,9 @@ export class HelperManager {
         this.store.addAudioSegment(meetingId, {
           track: String(p.track ?? "meeting_output"),
           segmentIndex: Number(p.segmentIndex ?? 1),
-          relativePath: String(p.relativePath ?? ""),
-          t0Ms: Number(p.t0Ms ?? 0),
-          t1Ms: Number(p.t1Ms ?? 0),
+          relativePath: path.join(captureId, String(p.relativePath ?? "")),
+          t0Ms: meetingMs(p.t0Ms),
+          t1Ms: meetingMs(p.t1Ms),
           durationMs: Number(p.durationMs ?? 0),
           sha256: String(p.sha256 ?? ""),
           bytes: Number(p.bytes ?? 0),
@@ -387,13 +396,13 @@ export class HelperManager {
           this.active.lastHotkey = {
             action: String(p.action ?? ""),
             label: String(p.label ?? ""),
-            timestampMs: Number(p.timestampMs ?? 0),
+            timestampMs: meetingMs(p.timestampMs),
           };
         }
         this.onHotkeyAction?.(
           meetingId,
           String(p.action ?? ""),
-          Number(p.timestampMs ?? 0),
+          meetingMs(p.timestampMs),
         );
         break;
       case "freeze_changed":

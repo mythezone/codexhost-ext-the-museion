@@ -19,6 +19,7 @@ The Museion sits alongside your live meeting (Tencent Meeting, Zoom, browser lec
 ## Features
 
 - **Non-intrusive passive capture**: You stay in control of the meeting client; the helper only observes the window and audio tracks you explicitly authorize.
+- **Switching sources** keeps one meeting timeline and saves new slides, transcripts and optional audio separately. Deleting audio clears recordings from all captures in that meeting while keeping slides and transcripts.
 - **Non-LLM slide detection + Q&A revisit tracking**: 4 Hz block-diff & 64-bit pHash debounce with ROI masking; separates `SlidePage` from `PageVisit` so revisiting slides during Q&A appends to existing pages instead of flooding duplicates.
 - **Manual controls & freeze mode**: Instant shortcuts & HUD buttons for Capture (`⌥⇧S`), New Chapter (`⌥⇧C`), Freeze Auto-Capture (`⌥⇧F`), Star for Deep Analysis (`⌥⇧Q`), Quick Ask (`⌥⇧A`), and Undo Auto Page (`⌥⇧Z`).
 - **Dual-track audio & pluggable STT**: Captures meeting application audio + optional microphone (default off), transcribes via macOS `SpeechAnalyzer` with zero-audio-retention mode by default or optional 30-second atomic audio segments.

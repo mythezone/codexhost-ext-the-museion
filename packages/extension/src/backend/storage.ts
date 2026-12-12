@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BUILTIN_PRESETS, builtinPresetById, parseMeetingPreset } from "../shared/presets.ts";
@@ -1592,6 +1592,13 @@ export class MuseionStore {
       throw new Error("Invalid meeting audio path boundary");
     }
     rmSync(audioDir, { recursive: true, force: true });
+    if (existsSync(meetingDir)) {
+      for (const entry of readdirSync(meetingDir, { withFileTypes: true })) {
+        if (entry.isDirectory() && entry.name.startsWith("capture-")) {
+          rmSync(path.join(meetingDir, entry.name, "audio"), { recursive: true, force: true });
+        }
+      }
+    }
     const res = this.db.prepare("DELETE FROM audio_segments WHERE meeting_id = ?").run(meetingId);
     this.emitEvent(meetingId, "audio.deleted", { meetingId });
     return Number(res.changes);
